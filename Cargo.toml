@@ -1,0 +1,19 @@
+[package]
+name = "lorica"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "Apache-2.0"
+description = "Local network filtering and signed filter list updates for browsers"
+repository = "https://github.com/quiddance/lorica"
+publish = false
+
+[dependencies]
+adblock = { version = "=0.13.10", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+ed25519-dalek = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

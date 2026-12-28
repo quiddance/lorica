@@ -1,0 +1,77 @@
+<p align="center">
+  <a href="https://github.com/quiddance/lorica"><img src=".github/logo.svg" alt="Lorica logo" width="112" height="112"></a>
+</p>
+
+<h1 align="center">Lorica</h1>
+
+<p align="center">
+  <strong>Filter browser requests and update lists in Rust</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/quiddance/lorica/actions/workflows/ci.yml"><img src="https://github.com/quiddance/lorica/actions/workflows/ci.yml/badge.svg?branch=main" alt="Lorica CI"></a>
+  <a href="#build-and-test"><img src="https://img.shields.io/badge/Rust-1.96-baa4ff" alt="Rust 1.96"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-76e0c9" alt="Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="#check-a-request">Quick start</a> &nbsp;·&nbsp;
+  <a href="examples/filter.rs">Example</a> &nbsp;·&nbsp;
+  <a href="LISTS.md">Filter lists</a> &nbsp;·&nbsp;
+  <a href="#update-lists">Updates</a> &nbsp;·&nbsp;
+  <a href="#build-and-test">Build</a>
+</p>
+
+---
+
+Lorica tells a browser whether a request matches an ad rule, a tracker rule or both. A browser can allow ads on a site while continuing to block trackers. Requests stay on the device.
+
+The browser supplies its own lists and decides when to check a request. Lorica groups rules by category, verifies signed updates and switches readers to a complete revision. Existing readers can finish with the rules they started with.
+
+## Check a request
+
+Run `cargo run --locked --example filter` to try an advertising rule against a synthetic script URL. The [example](examples/filter.rs) needs no browser or list download.
+
+```rust
+use lorica::{Categories, Category, Snapshot, Source};
+
+let ads = Source { id: "example", category: Category::Ads, minimum: 1 };
+let rules = Snapshot::bundled([(ads, "||ads.example^$script")])?;
+let result = rules.check(
+    "https://ads.example/banner.js",
+    "https://news.example/",
+    "script",
+    "GET",
+    Categories::ALL,
+);
+assert!(result.ads && !result.trackers);
+Ok::<(), lorica::Error>(())
+```
+
+Pass the initiating document, resource type and HTTP method on every check, including redirects. The application decides which categories are enabled. A matching exception in one source can undo an ordinary block in another source of the same category. Important rules retain priority.
+
+## Update lists
+
+1. Create a `Filter` from a bundled snapshot so the first request works offline.
+2. On a background thread, open an [Updater](src/update.rs) with the filter, expected sources, a dedicated Ed25519 verification key and a private cache directory. Opening it checks both cache slots and restores the newest usable revision.
+3. Call `run` with your download and wait callbacks. The first check runs immediately. The callback receives a six-hour delay after success or 30 minutes after failure. Returning false stops the loop. Use an interruptible wait if the host can unload the library.
+4. Call `filter.current()` for each request. A rejected update leaves the previous rules in use.
+
+The host owns HTTPS, timeouts, cancellation and signing infrastructure. Use a fixed endpoint without cookies or browsing context. Apply [the input limits and signing procedure](LISTS.md#prepare-a-revision) before distribution. The [update tests](tests/updates.rs) exercise the full cycle in a temporary directory.
+
+## Build and test
+
+Use Rust 1.96 or later. This repository is under development. Pin a reviewed Git revision in your application.
+
+```sh
+cargo test --locked
+cargo run --locked --example filter
+cargo clippy --all-targets --locked -- -D warnings
+cargo fmt --check
+```
+
+## Scope and license
+
+Lorica handles network decisions. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
+
+Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. No third-party list data ships in this repository.

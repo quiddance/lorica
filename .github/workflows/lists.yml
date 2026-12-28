@@ -1,0 +1,59 @@
+name: Publish lists
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      correction:
+        description: Reissue a previous signed revision (leave empty for current upstream)
+        required: false
+        type: string
+
+permissions: {}
+concurrency:
+  group: list-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'quiddance/lorica' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: list-production
+    permissions:
+      contents: write
+    env:
+      GH_REPO: quiddance/lorica
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build pinned tools and run exception and update fixtures
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --locked --release
+          cargo +1.96.0 build --locked --release --examples
+          mkdir stage
+      - name: Validate sources and rehearse with an ephemeral signer
+        working-directory: stage
+        env:
+          CORRECTION: ${{ inputs.correction }}
+        run: |
+          python3 ../feed/publish.py prepare
+          key="$(openssl genpkey -algorithm ED25519)"
+          printf '%s\n' "$key" | openssl pkey -pubout -outform DER | tail -c32 > test.raw
+          LORICA_FEED_SIGNER="$key" bash ../feed/sign.sh
+          ../target/release/examples/verify_feed test.raw
+      - name: Sign exact candidate bytes
+        working-directory: stage
+        env:
+          LORICA_FEED_SIGNER: ${{ secrets.LORICA_FEED_SIGNER }}
+        run: bash ../feed/sign.sh
+      - name: Verify signed release with the pinned public key
+        working-directory: stage
+        run: ../target/release/examples/verify_feed public.raw
+      - name: Publish asset and check public bytes before switching index
+        working-directory: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 ../feed/publish.py promote

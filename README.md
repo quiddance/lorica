@@ -74,4 +74,4 @@ cargo fmt --check
 
 Lorica handles network decisions. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
 
-Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. No third-party list data ships in this repository.
+Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. The [signed base channel](LISTS.md#production-base-channel) distributes EasyList and EasyPrivacy separately from the crate.

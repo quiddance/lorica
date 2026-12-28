@@ -2,6 +2,7 @@
 use crate::{Error, Filter, Snapshot, Source};
 use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},
@@ -11,8 +12,26 @@ use std::{
 
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_AGE: u64 = 14 * 86400;
-const INTERVAL: Duration = Duration::from_secs(6 * 3600);
-const RETRY: Duration = Duration::from_secs(30 * 60);
+pub const INTERVAL: Duration = Duration::from_secs(6 * 3600);
+pub const RETRY: Duration = Duration::from_secs(30 * 60);
+
+pub const INDEX_LIMIT: usize = 4096;
+
+/// The signed pointer binds an exact JSON payload to a numeric release.
+/// The host constructs the URL. The index cannot name another origin.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Index {
+    pub schema: u32,
+    pub revision: u64,
+    pub issued_at: u64,
+    pub bytes: usize,
+    pub sha256: [u8; 32],
+}
+
+fn fresh(issued_at: u64, now: u64) -> bool {
+    issued_at <= now.saturating_add(300) && now.saturating_sub(issued_at) <= MAX_AGE
+}
 
 /// Wire format is 64 bytes of detached Ed25519 signature followed by exact JSON bytes.
 /// Use a dedicated signing key for this feed.
@@ -118,7 +137,7 @@ impl<'a> Updater<'a> {
                 Err(Error::TooLarge) => continue,
                 Err(err) => return Err(err),
             };
-            let Ok((bundle, signature)) = this.decode(&bytes) else {
+            let Ok((bundle, signature)) = this.decode::<Bundle>(&bytes) else {
                 continue;
             };
             if filter.current().signature == Some(signature) {
@@ -142,7 +161,10 @@ impl<'a> Updater<'a> {
         self.directory.join(format!("lists-{slot}.bin"))
     }
 
-    fn decode(&self, bytes: &[u8]) -> Result<(Bundle, Signature), Error> {
+    fn decode<T: serde::de::DeserializeOwned>(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(T, Signature), Error> {
         if bytes.len() > MAX_BYTES {
             return Err(Error::TooLarge);
         }
@@ -155,11 +177,57 @@ impl<'a> Updater<'a> {
         Ok((data, signature))
     }
 
+    /// Authenticate a bounded index before requesting a release. An unchanged
+    /// revision costs one small request. Never install a payload before comparing
+    /// its size, digest, sequence and issuance time with the signed index.
+    pub fn refresh<E>(
+        &mut self,
+        pointer: &[u8],
+        now: u64,
+        fetch: impl FnOnce(u64) -> Result<Vec<u8>, E>,
+    ) -> Result<bool, RefreshError<E>> {
+        use RefreshError::{Transport, Update};
+        if pointer.len() > INDEX_LIMIT {
+            return Err(Update(Error::TooLarge));
+        }
+        let (index, _) = self.decode::<Index>(pointer).map_err(Update)?;
+        if index.schema != 1
+            || index.revision == 0
+            || !(65..=MAX_BYTES).contains(&index.bytes)
+            || !fresh(index.issued_at, now)
+        {
+            return Err(Update(Error::Bundle));
+        }
+        let current = self.filter.current().revision();
+        if index.revision < current {
+            return Err(Update(Error::Stale));
+        }
+        if index.revision == current {
+            return Ok(false);
+        }
+        let wire = fetch(index.revision).map_err(Transport)?;
+        if wire.len() != index.bytes || Sha256::digest(&wire[64..])[..] != index.sha256 {
+            return Err(Update(Error::Bundle));
+        }
+        let signed = self.decode::<Bundle>(&wire).map_err(Update)?;
+        if signed.0.revision != index.revision || signed.0.issued_at != index.issued_at {
+            return Err(Update(Error::Bundle));
+        }
+        self.activate(&wire, now, signed).map_err(Update)
+    }
+
     /// Returns false for an identical revision. Corrections must advance the counter.
     pub fn apply(&mut self, bytes: &[u8], now: u64) -> Result<bool, Error> {
-        let (data, signature) = self.decode(bytes)?;
-        if data.issued_at > now.saturating_add(300) || now.saturating_sub(data.issued_at) > MAX_AGE
-        {
+        self.activate(bytes, now, self.decode(bytes)?)
+    }
+
+    fn activate(
+        &mut self,
+        bytes: &[u8],
+        now: u64,
+        (data, signature): (Bundle, Signature),
+    ) -> Result<bool, Error> {
+        if !fresh(data.issued_at, now) {
             return Err(Error::Bundle);
         }
         if self.filter.current().signature == Some(signature) {

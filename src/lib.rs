@@ -104,7 +104,7 @@ pub struct Snapshot {
     ads: Engine,
     trackers: Engine,
     #[cfg(feature = "cosmetic")]
-    cosmetic_counts: cosmetic::CosmeticCounts,
+    cosmetic: cosmetic::Index,
 }
 impl Snapshot {
     /// Build the local fallback at revision zero. Only pass trusted local inputs.
@@ -112,7 +112,7 @@ impl Snapshot {
         lists: impl IntoIterator<Item = (Source<'a>, &'a str)>,
     ) -> Result<Self, Error> {
         #[cfg(feature = "cosmetic")]
-        let mut cosmetic_counts = cosmetic::CosmeticCounts::default();
+        let mut cosmetic = cosmetic::Index::default();
         let mut ids = HashSet::new();
         let mut ads = FilterSet::new(false);
         let mut trackers = FilterSet::new(false);
@@ -146,14 +146,14 @@ impl Snapshot {
             };
             set.add_filter_list(text.to_owned(), options);
             #[cfg(feature = "cosmetic")]
-            cosmetic::add_rules(set, text, &mut cosmetic_counts);
+            cosmetic.add_rules(source.category, text);
         }
         if ids.is_empty() {
             return Err(Error::Catalog);
         }
         Ok(Self {
             #[cfg(feature = "cosmetic")]
-            cosmetic_counts,
+            cosmetic,
             revision: 0,
             signature: None,
             ads: Engine::new_with_filter_set(ads),

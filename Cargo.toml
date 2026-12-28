@@ -9,10 +9,11 @@ repository = "https://github.com/quiddance/lorica"
 publish = false
 
 [features]
-cosmetic = ["adblock/css-validation", "dep:url"]
+cosmetic = ["adblock/css-validation", "dep:addr", "dep:url"]
 
 [dependencies]
 adblock = { version = "=0.13.10", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+addr = { version = "0.15", default-features = false, features = ["psl"], optional = true }
 ed25519-dalek = "3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

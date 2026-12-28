@@ -224,3 +224,53 @@ news.example#?#.extended"#;
         Err(Error::InsufficientRules(_))
     ));
 }
+
+#[test]
+fn hostnames_and_wildcard_entities_have_distinct_scopes() {
+    let rules = Snapshot::bundled([(
+        ADS,
+        "||ads.example^
+news.example##.literal
+news.example.*##.entity
+news.example##.keep
+news.example.*#@#.keep
+news##.single
+news.example.com##.explicit
+news.example#@#.explicit",
+    )])
+    .unwrap();
+    let on = |url| rules.hiding(Document { url, ..PAGE }).selectors;
+    assert_eq!(
+        on("https://news.example.com/"),
+        selectors(&[".entity", ".explicit"])
+    );
+    assert_eq!(
+        on("https://www.news.example.co.uk/"),
+        selectors(&[".entity"])
+    );
+    assert_eq!(on(PAGE.url), selectors(&[".literal", ".keep"]));
+    assert!(on("https://news.com/").is_empty());
+}
+
+#[test]
+fn excluded_hosts_only_cancel_their_own_rule() {
+    let rules = Snapshot::bundled([(
+        ADS,
+        "||ads.example^
+news.example,~pay.news.example##.slot
+pay.news.example##.slot
+news.example,~pay.news.example##.excluded
+pay.news.example##.restored
+news.example#@#.restored",
+    )])
+    .unwrap();
+    assert_eq!(
+        rules
+            .hiding(Document {
+                url: "https://pay.news.example/",
+                ..PAGE
+            })
+            .selectors,
+        selectors(&[".slot"])
+    );
+}

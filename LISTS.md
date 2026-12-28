@@ -14,7 +14,7 @@ The optional sources have a minimal parser sanity check. Set a representative fl
 
 ## Site-specific hiding
 
-With the `cosmetic` feature, Lorica parses bundled lists and verified updates with the same adblock 0.13.10 CSS validation support. Network minimums remain mandatory. Site rules use `##` and exceptions use `#@#`. At least one positive ASCII hostname (including punycode) or entity is required. A negated hostname excludes that host and its subdomains. Exceptions are shared within a category. An enabled category can still hide an element that another category allows.
+With the `cosmetic` feature, Lorica parses bundled lists and verified updates with the same adblock 0.13.10 CSS validation support. Network minimums remain mandatory. Site rules use `##` and exceptions use `#@#`. At least one positive ASCII hostname (including punycode) or entity is required. Lorica keeps literal hostnames separate from wildcard entities. For example, `news.example.*` matches `news.example.co.uk` using the public suffix list from addr. A literal `news.example` does not. Negated names exclude matching hosts from that rule alone. Explicit unhide exceptions are shared within a category. An enabled category can still hide an element that another category allows.
 
 Selectors are limited to 1,024 bytes before and after parsing. The initial subset skips functions, escapes, comments, declarations, scriptlets, procedural actions and unsupported scopes. Generic selectors are deferred. The per-category `generic_allowed` result reflects enabled categories and `$generichide` exceptions for eligible documents. It does not apply generic selectors.
 

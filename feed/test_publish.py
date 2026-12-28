@@ -1,0 +1,44 @@
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import publish
+
+
+class Channel(unittest.TestCase):
+    def test_truncation_and_stale_input(self):
+        head = (b"[Adblock Plus 2.0]\n! Version: 200001010000\n! Title: EasyList\n"
+                b"! timestamp\n! expiry\n! Commit: " + b"a" * 40 + b"\n")
+        data = head + b" " * 2260000 + b"easylist_adult/adult_allowlist_popup.txt\n"
+        publish.validate("EasyList", data, True)
+        for candidate, correction in [(data, False), (data[:-100], True),
+                                       (data.replace(b"Title: EasyList", b"Title: Other"), True)]:
+            with self.assertRaises(ValueError):
+                publish.validate("EasyList", candidate, correction)
+
+    def test_correction_selects_only_numeric_tags(self):
+        for value in ("main", "../latest", "0", "1?test"):
+            with self.assertRaises(ValueError):
+                publish.download(value)
+
+    @patch.dict("os.environ", GITHUB_SHA="main-sha")
+    @patch.object(Path, "read_bytes", return_value=b"candidate")
+    @patch.object(publish, "verify", return_value={"revision": 2})
+    @patch.object(publish, "download", return_value=b"incomplete")
+    @patch.object(publish, "run", side_effect=[b"main-sha", json.dumps([]), b""])
+    def test_mismatch_never_moves_pointer(self, run, *_):
+        with self.assertRaisesRegex(ValueError, "download mismatch"):
+            publish.promote()
+        self.assertFalse(any("PUT" in c.args for c in run.call_args_list))
+
+    @patch.dict("os.environ", GITHUB_SHA="main-sha")
+    @patch.object(Path, "read_bytes", return_value=b"candidate")
+    @patch.object(publish, "verify", return_value={"revision": 2})
+    @patch.object(publish, "download", return_value=b"candidate")
+    @patch.object(publish, "run", side_effect=[b"main-sha", b"[]", b"",
+                                              b'{"sha":"blob"}', b'{"sha":"tree"}', OSError()])
+    def test_interrupted_bootstrap_has_no_visible_ref(self, run, *_):
+        with self.assertRaises(OSError):
+            publish.promote()
+        self.assertFalse(any(publish.REPO + "/git/refs" in c.args for c in run.call_args_list))

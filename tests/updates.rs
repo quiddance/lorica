@@ -154,3 +154,64 @@ fn cache_lock_outlives_polling_and_prevents_a_second_writer() {
     drop(worker);
     assert!(Updater::open(&b, SOURCES, public(), dir.path()).is_ok());
 }
+#[test]
+fn indexed_download_is_bound_to_signed_metadata() {
+    use lorica::update::{INDEX_LIMIT, Index};
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let instance = filter();
+    let mut worker = Updater::open(&instance, SOURCES, public(), dir.path()).unwrap();
+    let wire = signed(2, 1000, "ads", "||new.test^");
+    let index = |revision, bytes, sha256| {
+        let body = serde_json::to_vec(&Index {
+            schema: 1,
+            revision,
+            issued_at: 1000,
+            bytes,
+            sha256,
+        })
+        .unwrap();
+        let mut signed = signing().sign(&body).to_bytes().to_vec();
+        signed.extend(body);
+        signed
+    };
+    let digest: [u8; 32] = Sha256::digest(&wire[64..]).into();
+    let pointer = index(2, wire.len(), digest);
+    let skip = |_| -> Result<Vec<u8>, ()> { panic!("unexpected download") };
+    let fetch = |n| {
+        assert_eq!(n, 2);
+        Ok::<_, ()>(wire.clone())
+    };
+    let mut bad = pointer.clone();
+    bad[0] ^= 1;
+    assert!(worker.refresh(&bad, 1000, skip).is_err());
+    assert!(
+        worker
+            .refresh(&vec![0; INDEX_LIMIT + 1], 1000, skip)
+            .is_err()
+    );
+    assert!(worker.refresh(&pointer, 2_000_000, skip).is_err());
+    assert!(worker.refresh(&pointer, 1000, |_| Err("offline")).is_err());
+    assert!(worker.refresh(&index(2, 100, digest), 1000, fetch).is_err());
+    assert!(
+        worker
+            .refresh(&index(2, wire.len(), [0; 32]), 1000, fetch)
+            .is_err()
+    );
+    assert!(
+        worker
+            .refresh(&index(3, wire.len(), digest), 1000, |_| Ok::<_, ()>(
+                wire.clone()
+            ))
+            .is_err()
+    );
+    assert!(blocked(&instance.current(), "fallback"));
+    assert!(worker.refresh(&pointer, 1000, fetch).unwrap());
+    assert!(!worker.refresh(&pointer, 1000, skip).unwrap());
+    assert!(
+        worker
+            .refresh(&index(1, wire.len(), digest), 1000, skip)
+            .is_err()
+    );
+    assert!(blocked(&instance.current(), "new"));
+}

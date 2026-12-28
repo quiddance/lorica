@@ -12,6 +12,8 @@ use std::{
     sync::{Arc, Mutex, RwLock},
 };
 
+#[cfg(feature = "cosmetic")]
+pub mod cosmetic;
 pub mod update;
 
 /// A list's category determines both its switch and its exception scope.
@@ -42,7 +44,7 @@ pub const EASYPRIVACY: Source<'static> = Source {
     minimum: 40000,
 };
 
-/// Additional sources use the same syntax. Only network rules are applied.
+/// Additional sources use the same syntax. Network rule minimums apply independently of cosmetic rules.
 pub const EASYLIST_COOKIE: Source<'static> = Source {
     id: "easylist-cookie",
     category: Category::Ads,
@@ -101,12 +103,16 @@ pub struct Snapshot {
     signature: Option<ed25519_dalek::Signature>,
     ads: Engine,
     trackers: Engine,
+    #[cfg(feature = "cosmetic")]
+    cosmetic: cosmetic::Index,
 }
 impl Snapshot {
     /// Build the local fallback at revision zero. Only pass trusted local inputs.
     pub fn bundled<'a>(
         lists: impl IntoIterator<Item = (Source<'a>, &'a str)>,
     ) -> Result<Self, Error> {
+        #[cfg(feature = "cosmetic")]
+        let mut cosmetic = cosmetic::Index::default();
         let mut ids = HashSet::new();
         let mut ads = FilterSet::new(false);
         let mut trackers = FilterSet::new(false);
@@ -139,11 +145,15 @@ impl Snapshot {
                 Category::Trackers => &mut trackers,
             };
             set.add_filter_list(text.to_owned(), options);
+            #[cfg(feature = "cosmetic")]
+            cosmetic.add_rules(source.category, text);
         }
         if ids.is_empty() {
             return Err(Error::Catalog);
         }
         Ok(Self {
+            #[cfg(feature = "cosmetic")]
+            cosmetic,
             revision: 0,
             signature: None,
             ads: Engine::new_with_filter_set(ads),

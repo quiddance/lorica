@@ -22,5 +22,7 @@ jobs:
       - run: cargo +1.96.0 fmt --check
       - run: cargo +1.96.0 clippy --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --locked
+      - run: cargo +1.96.0 clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo +1.96.0 test --locked --all-features
       - run: python -m unittest discover -s feed
       - run: cargo +1.96.0 run --locked --example filter

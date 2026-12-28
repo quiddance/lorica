@@ -21,8 +21,8 @@ SOURCES = {
 }
 
 
-def run(*args):
-    return subprocess.check_output(args)
+def run(*args, data=None):
+    return subprocess.check_output(args, input=data)
 
 
 def require(condition, reason):
@@ -122,11 +122,23 @@ def promote():
     run("gh", "release", "create", tag, "lorica.bin", "--target", head, "--prerelease",
         "--latest=false", "--title", f"Lorica lists {revision}", "--notes-file", "notes.md")
     require(download(str(revision)) == asset, "public download mismatch")
-    if not old:
-        run("gh", "api", REPO + "/git/refs", "-f", "ref=refs/heads/" + CHANNEL, "-f", "sha=" + head)
-    run("gh", "api", "-X", "PUT", PATH, "-f", "branch=" + CHANNEL, *old,
-        "-f", f"message=Update list channel to {revision}",
-        "-f", "content=" + base64.b64encode(pointer).decode())
+    content = base64.b64encode(pointer).decode()
+    message = f"Update list channel to {revision}"
+    if old:
+        run("gh", "api", "-X", "PUT", PATH, "-f", "branch=" + CHANNEL, *old,
+            "-f", "message=" + message, "-f", "content=" + content)
+    else:
+        # Publish an orphan branch only after the complete first commit exists.
+        blob = json.loads(run("gh", "api", REPO + "/git/blobs",
+                              "-f", "encoding=base64", "-f", "content=" + content))
+        entry = {"path": "v1.bin", "mode": "100644", "type": "blob", "sha": blob["sha"]}
+        tree = json.loads(run("gh", "api", REPO + "/git/trees", "--input", "-",
+                              data=json.dumps({"tree": [entry]}).encode()))
+        root = {"message": message, "tree": tree["sha"], "parents": []}
+        commit = json.loads(run("gh", "api", REPO + "/git/commits", "--input", "-",
+                                data=json.dumps(root).encode()))
+        run("gh", "api", REPO + "/git/refs", "-f", "ref=refs/heads/" + CHANNEL,
+            "-f", "sha=" + commit["sha"])
     print(f"Published {revision}")
 
 

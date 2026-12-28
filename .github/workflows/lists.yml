@@ -16,7 +16,9 @@ concurrency:
 
 jobs:
   publish:
-    if: github.repository == 'quiddance/lorica' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'quiddance/lorica' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.LORICA_PAUSED != 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: list-production

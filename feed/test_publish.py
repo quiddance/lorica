@@ -31,3 +31,14 @@ class Channel(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "download mismatch"):
             publish.promote()
         self.assertFalse(any("PUT" in c.args for c in run.call_args_list))
+
+    @patch.dict("os.environ", GITHUB_SHA="main-sha")
+    @patch.object(Path, "read_bytes", return_value=b"candidate")
+    @patch.object(publish, "verify", return_value={"revision": 2})
+    @patch.object(publish, "download", return_value=b"candidate")
+    @patch.object(publish, "run", side_effect=[b"main-sha", b"[]", b"",
+                                              b'{"sha":"blob"}', b'{"sha":"tree"}', OSError()])
+    def test_interrupted_bootstrap_has_no_visible_ref(self, run, *_):
+        with self.assertRaises(OSError):
+            publish.promote()
+        self.assertFalse(any(publish.REPO + "/git/refs" in c.args for c in run.call_args_list))

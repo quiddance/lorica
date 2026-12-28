@@ -18,6 +18,7 @@
   <a href="#check-a-request">Quick start</a> &nbsp;·&nbsp;
   <a href="examples/filter.rs">Example</a> &nbsp;·&nbsp;
   <a href="LISTS.md">Filter lists</a> &nbsp;·&nbsp;
+  <a href="#resolve-site-selectors">Selectors</a> &nbsp;·&nbsp;
   <a href="#update-lists">Updates</a> &nbsp;·&nbsp;
   <a href="#build-and-test">Build</a>
 </p>
@@ -50,6 +51,26 @@ Ok::<(), lorica::Error>(())
 
 Pass the initiating document, resource type and HTTP method on every check, including redirects. The application decides which categories are enabled. A matching exception in one source can undo an ordinary block in another source of the same category. Important rules retain priority.
 
+## Resolve site selectors
+
+Enable the optional `cosmetic` feature to ask the same snapshot which elements to hide. The default build only checks network requests.
+
+```rust
+use lorica::Categories;
+use lorica::cosmetic::{Document, Frame};
+
+let result = rules.hiding(Document {
+    url: "https://news.example/article",
+    frame: Frame::TopLevel,
+    enabled: Categories::ALL,
+    auto_hide: true,
+});
+```
+
+Pass the effective categories for the top-level site, including any exceptions. For a child document, use `Frame::SameOriginChild` only after the browser confirms its origin matches the top-level document. Supply the top-level URL for a second check. Use `Frame::Excluded` for cross-origin, opaque, sandboxed unique-origin or protected contexts.
+
+The browser owns a separate automatic stylesheet. Use each returned selector with a fixed `display: none !important` declaration through the browser's stylesheet API. Replace the layer when the document, policy or revision changes. An empty result clears it. Keep manual choices separate. See [supported syntax and counts](LISTS.md#site-specific-hiding).
+
 ## Update lists
 
 1. Create a `Filter` from a bundled snapshot so the first request works offline.
@@ -65,6 +86,7 @@ Use Rust 1.96 or later. This repository is under development. Pin a reviewed Git
 
 ```sh
 cargo test --locked
+cargo test --locked --all-features
 cargo run --locked --example filter
 cargo clippy --all-targets --locked -- -D warnings
 cargo fmt --check
@@ -72,6 +94,6 @@ cargo fmt --check
 
 ## Scope and license
 
-Lorica handles network decisions. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
+Lorica handles network decisions and optional selector matching. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
 
 Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. The [signed base channel](LISTS.md#production-base-channel) distributes EasyList and EasyPrivacy separately from the crate.

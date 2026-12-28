@@ -215,3 +215,29 @@ fn indexed_download_is_bound_to_signed_metadata() {
     );
     assert!(blocked(&instance.current(), "new"));
 }
+
+#[cfg(feature = "cosmetic")]
+#[test]
+fn cosmetic_rules_follow_the_verified_network_snapshot() {
+    use lorica::cosmetic::{Document, Frame};
+    let dir = tempfile::tempdir().unwrap();
+    let instance = filter();
+    let old = instance.current();
+    let page = Document {
+        url: "https://news.example/",
+        frame: Frame::TopLevel,
+        enabled: Categories::ALL,
+        auto_hide: true,
+    };
+    let mut worker = Updater::open(&instance, SOURCES, public(), dir.path()).unwrap();
+    let bytes = signed(1, 1000, "ads", "||new.test^\nnews.example##.slot");
+    worker.apply(&bytes, 1000).unwrap();
+    assert!(old.hiding(page).selectors.is_empty());
+    let active = instance.current();
+    assert!(blocked(&active, "new"));
+    assert!(active.hiding(page).selectors.contains(".slot"));
+    drop(worker);
+    let restored = filter();
+    let _worker = Updater::open(&restored, SOURCES, public(), dir.path()).unwrap();
+    assert_eq!(restored.current().hiding(page), active.hiding(page));
+}

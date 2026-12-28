@@ -1,6 +1,6 @@
 # Filter lists
 
-Only the network subset of Adblock Plus style lists is evaluated. Choose the same set of source IDs for the publisher and the host. A custom source can use its own unique alphanumeric or hyphenated ID, category and minimum accepted line count.
+The default build evaluates the network subset of Adblock Plus style lists. Choose the same set of source IDs for the publisher and the host. A custom source can use its own unique alphanumeric or hyphenated ID, category and minimum accepted line count.
 
 | Source ID | Upstream | Category | Suggested use |
 | --- | --- | --- | --- |
@@ -11,6 +11,21 @@ Only the network subset of Adblock Plus style lists is evaluated. Choose the sam
 | fanboy-annoyance | [Fanboy’s Annoyance List](https://secure.fanboy.co.nz/fanboy-annoyance.txt) | Ads | Optional broader cleanup, already includes cookie rules |
 
 The optional sources have a minimal parser sanity check. Set a representative floor and run task-specific fixtures before enabling any pack. A network match cannot guarantee that a banner disappears or that the page remains usable. Enabling a list never signals consent.
+
+## Site-specific hiding
+
+With the `cosmetic` feature, Lorica parses bundled lists and verified updates with the same adblock 0.13.10 CSS validation support. Network minimums remain mandatory. Site rules use `##` and exceptions use `#@#`. At least one positive ASCII hostname (including punycode) or entity is required. A negated hostname excludes that host and its subdomains. Exceptions are shared within a category. An enabled category can still hide an element that another category allows.
+
+Selectors are limited to 1,024 bytes before and after parsing. The initial subset skips functions, escapes, comments, declarations, scriptlets, procedural actions and unsupported scopes. Generic selectors are deferred. The per-category `generic_allowed` result reflects enabled categories and `$generichide` exceptions for eligible documents. It does not apply generic selectors.
+
+Count input lines before deduplication with `cargo run --locked --features cosmetic --example count_selectors < list.txt`. Use a list containing at least one network rule. Counts cover cosmetic markers, including unsupported forms. Deferred counts include unvalidated generic lines. They do not measure page elements.
+
+| Local snapshot, version 202611081056 | Hide | Unhide | Deferred | Skipped |
+| --- | ---: | ---: | ---: | ---: |
+| EasyList | 9,413 | 329 | 13,635 | 1,389 |
+| EasyPrivacy | 0 | 0 | 2 | 35 |
+
+Measured 28 December 2026 with Rust 1.96.0 on macOS arm64 and the lockfile in this repository. Both list headers identify upstream revision `d166e4a165963d4b49e9efaee2b4e7b2c852451f`. [Synthetic tests](tests/cosmetic.rs) cover document policy and selector decisions. The optional build adds MPL 2.0 components including cssparser and selectors. Preserve upstream notices and check distribution requirements when embedding.
 
 ## Prepare a revision
 

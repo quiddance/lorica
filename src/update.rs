@@ -191,7 +191,7 @@ impl<'a> Updater<'a> {
     }
 
     /// Check immediately, then every six hours. Retry failures after 30 minutes.
-    /// Return false from the host wait callback to stop and release the writer lock.
+    /// Return false from the wait callback to stop. Drop the updater to release both locks.
     pub fn run<E>(
         &mut self,
         mut fetch: impl FnMut() -> Result<Vec<u8>, E>,

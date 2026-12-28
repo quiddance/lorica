@@ -139,3 +139,18 @@ fn automatic_check_retries_offline_and_stops() {
     );
     assert!(blocked(&instance.current(), "new"));
 }
+
+#[test]
+fn cache_lock_outlives_polling_and_prevents_a_second_writer() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = filter();
+    let b = filter();
+    let mut worker = Updater::open(&a, SOURCES, public(), dir.path()).unwrap();
+    worker.run(|| Err("offline"), |_, _| false);
+    assert!(matches!(
+        Updater::open(&b, SOURCES, public(), dir.path()),
+        Err(Error::Busy)
+    ));
+    drop(worker);
+    assert!(Updater::open(&b, SOURCES, public(), dir.path()).is_ok());
+}

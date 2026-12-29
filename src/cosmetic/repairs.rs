@@ -7,8 +7,8 @@ pub(super) const SCROLL_V1: &str = "cookie-scroll-v1";
 // The document must contain a matching, non-dismissed notice. Avoid overriding
 // the site's locks for another dialog. These selectors follow DOM changes
 // automatically, including removal, dismissal and late attachment.
-const DISMISSED: &str = r#":not([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],[hidden] *,[inert] *,[aria-hidden="true"] *)"#;
-const LOCK: &str = r#":is([style*="overflow" i]:is([style*="hidden" i],[style*="clip" i]),.ot-overflow-hidden,.no-scroll,.noscroll,.noScroll,.scroll-lock,.scroll-locked,.disable-scroll,.modal-open,.cookie-modal-open,.didomi-popup-open)"#;
+const ACTIVE: &str = r#":not([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],:is([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],dialog:not([open])) *)"#;
+const LOCK: &str = r#":is([style*="overflow:hidden" i],[style*="overflow:clip" i],[style*="overflow: hidden" i],[style*="overflow: clip" i],[style*="overflow-y:hidden" i],[style*="overflow-y:clip" i],[style*="overflow-y: hidden" i],[style*="overflow-y: clip" i],.ot-overflow-hidden,.no-scroll,.noscroll,.noScroll,.scroll-lock,.scroll-locked,.disable-scroll,.modal-open,.cookie-modal-open,.didomi-popup-open)"#;
 const FIXED: &str = r#":is([style*="position:fixed" i],[style*="position: fixed" i])"#;
 
 // Each entry is a literal from the built-in catalog, never remote text.
@@ -32,7 +32,7 @@ pub(super) fn replacement(
         return None;
     }
     let scope = format!(
-        r#"html:has(:is({notices}){DISMISSED}):not(:has(:modal, :is(dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]){DISMISSED}:not(:is({notices}),:is({notices}) *)))"#
+        r#"html:has(:is({notices}){ACTIVE}):not(:has(:modal, :is(dialog[open],[role="dialog"],[role="alertdialog"],[aria-modal="true"]){ACTIVE}:not(:is({notices}),:is({notices}) *)))"#
     );
     // Only vertical overflow is repaired. Never rewrite inline styles or
     // affect horizontal scrolling, focus, consent state or nested scrollers.

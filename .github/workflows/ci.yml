@@ -26,3 +26,6 @@ jobs:
       - run: cargo +1.96.0 test --locked --all-features
       - run: python -m unittest discover -s feed
       - run: cargo +1.96.0 run --locked --example filter
+      - run: cargo +1.96.0 fmt --manifest-path ui/Cargo.toml --check
+      - run: cargo +1.96.0 clippy --manifest-path ui/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo +1.96.0 test --manifest-path ui/Cargo.toml --locked

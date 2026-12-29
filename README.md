@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/quiddance/lorica/actions/workflows/ci.yml"><img src="https://github.com/quiddance/lorica/actions/workflows/ci.yml/badge.svg?branch=main" alt="Lorica CI"></a>
+  <a href="#embed-controls">Controls</a> &nbsp;·&nbsp;
   <a href="#build-and-test"><img src="https://img.shields.io/badge/Rust-1.96-baa4ff" alt="Rust 1.96"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-76e0c9" alt="Apache 2.0"></a>
 </p>
@@ -20,6 +21,7 @@
   <a href="LISTS.md">Filter lists</a> &nbsp;·&nbsp;
   <a href="#resolve-site-selectors">Selectors</a> &nbsp;·&nbsp;
   <a href="#update-lists">Updates</a> &nbsp;·&nbsp;
+  <a href="#embed-controls">Controls</a> &nbsp;·&nbsp;
   <a href="#build-and-test">Build</a>
 </p>
 
@@ -79,6 +81,17 @@ The browser owns a separate automatic stylesheet. Apply the returned CSS through
 4. Call `filter.current()` for each request. A rejected update leaves the previous rules in use.
 
 The host owns HTTPS, timeouts, cancellation and signing infrastructure. Use a fixed endpoint without cookies or browsing context. Apply [the input limits and signing procedure](LISTS.md#prepare-a-revision) before distribution. The [update tests](tests/updates.rs) exercise the full cycle in a temporary directory.
+
+## Embed controls
+
+The separate [lorica-ui](ui) crate builds two native [Eidos](https://github.com/quiddance/eidos) views. The filter engine has no UI dependency. The pinned Eidos revision has no declared license. Confirm your rights to distribute Eidos separately.
+
+* Mount `lorica_ui::privacy()` once inside an existing settings group. Provide an exception editor when the user selects **Site exceptions**.
+* Mount `lorica_ui::page()` under the current site name. Dispose it on dismissal or a change of document, even on the same host.
+
+Use the same Eidos runtime for the view and its host. Send a JSON [Snapshot](ui/src/lib.rs) after mounting and after every accepted or rejected action. Handle the tagged `Action` on the UI thread against the original document. Keep addresses, history, persistence and network access in the browser. Omit the unique total if the engine reports only category counts. Set optional capabilities only when implemented.
+
+Run `cargo test --locked --manifest-path ui/Cargo.toml` to exercise both surfaces with synthetic data.
 
 ## Build and test
 

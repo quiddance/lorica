@@ -1,0 +1,122 @@
+use eidos::{Bytes, Commands, Ui, eidos_ui_event, eidos_ui_snapshot, eidos_ui_updates};
+use lorica_ui::{Action, Site, Snapshot};
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        ads: true,
+        trackers: true,
+        hiding: None,
+        lists: None,
+        exception_count: 2,
+        site: None,
+        error: None,
+    }
+}
+fn bytes(value: &[u8]) -> Bytes {
+    Bytes {
+        data: value.as_ptr(),
+        len: value.len(),
+    }
+}
+fn update(ui: &mut Ui, state: &Snapshot) -> i32 {
+    let payload = serde_json::to_vec(state).unwrap();
+    // The UI is borrowed on this thread and the buffer lives through the call.
+    unsafe { eidos_ui_snapshot(ui, bytes(&payload)) }
+}
+fn event(ui: &mut Ui, label: &str, checked: Option<bool>) -> i32 {
+    let nodes = ui.inspect();
+    let id = nodes
+        .iter()
+        .find(|n| n.label == label)
+        .or_else(|| nodes.iter().find(|n| n.text == label))
+        .unwrap_or_else(|| panic!("Missing {label} in {nodes:?}"))
+        .id;
+    unsafe {
+        eidos_ui_event(
+            ui,
+            id,
+            if checked.is_some() { 2 } else { 0 },
+            bytes(&[]),
+            checked.unwrap_or_default() as u8,
+        )
+    }
+}
+fn intents(ui: &mut Ui) -> Vec<Action> {
+    let mut out = Commands::default();
+    // Copy the batch before the next UI call invalidates it.
+    unsafe {
+        assert_eq!(eidos_ui_updates(ui, &mut out), 1);
+        if out.len == 0 {
+            return vec![];
+        }
+        std::slice::from_raw_parts(out.data, out.len)
+            .iter()
+            .filter(|c| c.op == 30)
+            .map(|c| {
+                serde_json::from_slice(std::slice::from_raw_parts(c.text.data, c.text.len)).unwrap()
+            })
+            .collect()
+    }
+}
+fn contains(ui: &Ui, text: &str) -> bool {
+    ui.inspect().iter().any(|n| n.text.contains(text))
+}
+#[test]
+fn privacy_reconciles_host_values_and_keeps_details_mounted() {
+    let mut ui = lorica_ui::privacy();
+    let mut state = snapshot();
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Standard"));
+    assert!(!contains(&ui, "Block ads"));
+    assert_eq!(event(&mut ui, "Protection level", None), 1);
+    assert!(!contains(&ui, "Hide matching elements"));
+    assert!(intents(&mut ui).is_empty());
+    assert_eq!(event(&mut ui, "Block ads", Some(false)), 1);
+    assert_eq!(intents(&mut ui), [Action::Ads(false)]);
+    state.error = Some("Save failed".into());
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Save failed"));
+    state.ads = false;
+    state.error = None;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(intents(&mut ui).is_empty());
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(contains(&ui, "Custom"));
+    assert_eq!(event(&mut ui, "Site exceptions", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Exceptions]);
+    assert_eq!(event(&mut ui, "Filter lists", None), 1);
+    assert_eq!(event(&mut ui, "Update now", None), 0);
+}
+#[test]
+fn page_does_not_sum_categories_or_retarget_queued_actions() {
+    let mut ui = lorica_ui::page();
+    let mut state = snapshot();
+    assert_eq!(update(&mut ui, &state), 0);
+    state.site = Some(Site {
+        host: "news.example".into(),
+        allow_ads: false,
+        allow_trackers: false,
+        blocked_ads: 2,
+        blocked_trackers: 4,
+        blocked_requests: Some(5),
+        can_repair: false,
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "5  ›"));
+    assert!(!contains(&ui, "Allow ads"));
+    assert!(!contains(&ui, "Site not working?"));
+    assert_eq!(event(&mut ui, "Site controls", None), 1);
+    assert_eq!(event(&mut ui, "Allow ads", Some(true)), 1);
+    assert_eq!(intents(&mut ui), [Action::AllowAds(true)]);
+    assert_eq!(event(&mut ui, "Blocked requests", None), 1);
+    assert!(contains(&ui, "Trackers  4"));
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(contains(&ui, "Allow ads"));
+    state.site.as_mut().unwrap().blocked_requests = Some(7);
+    assert_eq!(update(&mut ui, &state), 0);
+    state.site.as_mut().unwrap().blocked_requests = None;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Details"));
+    state.site.as_mut().unwrap().host = "other.example".into();
+    assert_eq!(update(&mut ui, &state), 0);
+}

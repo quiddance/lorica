@@ -1,0 +1,476 @@
+//! Privacy and document controls. The host owns policy, storage and navigation.
+//! Each view consumes JSON snapshots and sends JSON actions through Eidos.
+
+use eidos::{Align, ButtonVariant, Element, HostIntents, Signal, Ui, effect, signal, style};
+use serde::{Deserialize, Serialize};
+use std::rc::Rc;
+
+/// Supply a fresh surface for each document. Never include browsing URLs.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub ads: bool,
+    pub trackers: bool,
+    /// None when the host cannot control automatic hiding independently.
+    pub hiding: Option<bool>,
+    pub exception_count: usize,
+    pub lists: Option<Lists>,
+    pub site: Option<Site>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lists {
+    pub summary: String,
+    pub details: String,
+    pub can_update: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Site {
+    pub host: String,
+    pub allow_ads: bool,
+    pub allow_trackers: bool,
+    pub blocked_ads: u64,
+    pub blocked_trackers: u64,
+    /// Absent on engines which only expose overlapping category counts.
+    pub blocked_requests: Option<u64>,
+    pub can_repair: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", content = "value", rename_all = "camelCase")]
+pub enum Action {
+    Ads(bool),
+    Trackers(bool),
+    Hiding(bool),
+    Standard,
+    Update,
+    Exceptions,
+    Protect(bool),
+    AllowAds(bool),
+    AllowTrackers(bool),
+    Reset,
+    Reload,
+    Repair,
+    Privacy,
+}
+
+type Model = Signal<Rc<Snapshot>>;
+
+fn send(sink: &HostIntents, action: Action) {
+    if let Ok(data) = serde_json::to_vec(&action) {
+        sink.send(data);
+    }
+}
+
+fn note(ui: &mut Ui, read: impl Fn() -> String + 'static) {
+    ui.text(read)
+        .style(|| style! {font_size:12,opacity:0.74,shrink:1,min_width:0});
+}
+
+fn action(ui: &mut Ui, title: &str, intent: Action) -> Element {
+    let sink = ui.host_intents();
+    ui.button(title, move || send(&sink, intent))
+}
+
+// Display the last confirmed value until the host sends a new snapshot.
+// A rejected save needs no compensating action and cannot echo an intent.
+fn switch(
+    ui: &mut Ui,
+    title: &'static str,
+    model: &Model,
+    read: fn(&Snapshot) -> bool,
+    enabled: fn(&Snapshot) -> bool,
+    intent: fn(bool) -> Action,
+) {
+    let confirmed = model.clone();
+    let active = model.clone();
+    ui.row(style! {align:Align::Center,gap:8}, |ui| {
+        ui.text(move || title.into())
+            .style(|| style! {font_size:13,grow:1,shrink:1,min_width:0});
+        let shown = signal(read(&confirmed.get()));
+        let sync = shown.clone();
+        let source = model.clone();
+        let binding = effect(move || sync.set(read(&source.get())));
+        let sink = ui.host_intents();
+        ui.switch_with_action(title, shown.clone(), move |value| {
+            let _keep_binding = &binding;
+            let snapshot = confirmed.get();
+            shown.set(read(&snapshot));
+            if enabled(&snapshot) && value != read(&snapshot) {
+                send(&sink, intent(value));
+            }
+        })
+        .style(move || style! {width:40,height:24,shrink:0,enabled:enabled(&active.get())});
+    });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Overview,
+    Level,
+    Lists,
+    Requests,
+}
+
+#[derive(Clone)]
+struct Navigation {
+    view: Signal<View>,
+    returning: Signal<View>,
+}
+fn link(
+    ui: &mut Ui,
+    title: &'static str,
+    press: impl FnMut() + 'static,
+    summary: impl Fn() -> String + 'static,
+) -> Element {
+    let button = ui.button_content(title, press, |ui| {
+        ui.text(move || title.into())
+            .style(|| style! {font_size:13,grow:1,shrink:1,min_width:0});
+        ui.text(summary)
+            .style(|| style! {font_size:12,opacity:0.74,shrink:1,min_width:0});
+    });
+    button.style(
+        || style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,min_height:32},
+    );
+    button
+}
+
+impl Navigation {
+    fn row(
+        &self,
+        ui: &mut Ui,
+        target: View,
+        title: &'static str,
+        summary: impl Fn() -> String + 'static,
+    ) {
+        let view = self.view.clone();
+        let link = link(ui, title, move || view.set(target), summary);
+        if self.returning.get() == target {
+            link.request_focus();
+        }
+    }
+
+    fn detail(
+        &self,
+        ui: &mut Ui,
+        target: View,
+        title: &'static str,
+        content: impl Fn(&mut Ui) + 'static,
+    ) {
+        let nav = self.clone();
+        let view = self.view.clone();
+        ui.show_when(
+            move || view.get() == target,
+            move |ui| {
+                ui.column(style! {gap:10}, |ui| {
+                    ui.row(style! {align:Align::Center,gap:10}, |ui| {
+                        let back = nav.clone();
+                        ui.button("Back", move || {
+                            back.returning.set(target);
+                            back.view.set(View::Overview);
+                        })
+                        .request_focus();
+                        ui.text(move || title.into())
+                            .style(|| style! {font_size:13,font_weight:600,shrink:1});
+                    });
+                    content(ui);
+                });
+            },
+        );
+    }
+}
+
+fn level(s: &Snapshot) -> &'static str {
+    match (s.ads, s.trackers, s.hiding) {
+        (false, false, _) => "Off",
+        (true, true, None | Some(true)) => "Standard",
+        _ => "Custom",
+    }
+}
+
+fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
+    let state = model.clone();
+    let overview = nav.clone();
+    let view = nav.view.clone();
+    ui.show_when(
+        move || view.get() == View::Overview,
+        move |ui| {
+            ui.column(style! {gap:6}, |ui| {
+                let s = state.clone();
+                overview.row(ui, View::Level, "Protection level", move || {
+                    format!("{}  ›", level(&s.get()))
+                });
+                let s = state.clone();
+                overview.row(ui, View::Lists, "Filter lists", move || {
+                    s.get()
+                        .lists
+                        .as_ref()
+                        .map_or_else(|| "Unavailable".into(), |l| format!("{}  ›", l.summary))
+                });
+                let s = state.clone();
+                let sink = ui.host_intents();
+                link(
+                    ui,
+                    "Site exceptions",
+                    move || send(&sink, Action::Exceptions),
+                    move || format!("{} saved  ›", s.get().exception_count),
+                );
+            });
+        },
+    );
+    let state = model.clone();
+    nav.detail(ui, View::Level, "Protection level", move |ui| {
+        switch(ui, "Block ads", &state, |s| s.ads, |_| true, Action::Ads);
+        switch(
+            ui,
+            "Block trackers",
+            &state,
+            |s| s.trackers,
+            |_| true,
+            Action::Trackers,
+        );
+        let cap = state.clone();
+        let s = state.clone();
+        ui.show_when(
+            move || cap.get().hiding.is_some(),
+            move |ui| {
+                switch(
+                    ui,
+                    "Hide matching elements",
+                    &s,
+                    |s| s.hiding.unwrap_or(false),
+                    |s| s.ads || s.trackers,
+                    Action::Hiding,
+                );
+            },
+        );
+        note(ui, || {
+            "Ads and trackers may overlap. Reload after changes. Site exceptions stay saved.".into()
+        });
+        let s = state.clone();
+        action(ui, "Use Standard", Action::Standard)
+            .style(move || style! {enabled:level(&s.get())!="Standard"});
+    });
+    nav.detail(ui, View::Lists, "Filter lists", move |ui| {
+        let s = model.clone();
+        note(ui, move || {
+            s.get().lists.as_ref().map_or_else(
+                || "List information unavailable.".into(),
+                |l| l.details.clone(),
+            )
+        });
+        let s = model.clone();
+        action(ui, "Update now", Action::Update)
+            .style(move || style! {enabled:s.get().lists.as_ref().is_some_and(|l|l.can_update)});
+    });
+}
+
+impl Snapshot {
+    fn page(&self) -> &Site {
+        self.site.as_ref().expect("validated document surface")
+    }
+    fn protecting(&self) -> bool {
+        (self.ads && !self.page().allow_ads) || (self.trackers && !self.page().allow_trackers)
+    }
+}
+
+fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
+    let s = state;
+    ui.show_when(
+        move || expanded.get(),
+        move |ui| {
+            ui.column(style! {gap:6}, |ui| {
+                switch(
+                    ui,
+                    "Allow ads",
+                    &s,
+                    |v| v.page().allow_ads,
+                    |v| v.ads,
+                    Action::AllowAds,
+                );
+                switch(
+                    ui,
+                    "Allow trackers",
+                    &s,
+                    |v| v.page().allow_trackers,
+                    |v| v.trackers,
+                    Action::AllowTrackers,
+                );
+                note(ui, || {
+                    "Changes apply to this exact host across profiles. Reload for network changes."
+                        .into()
+                });
+                let read = s.clone();
+                action(ui, "Use defaults", Action::Reset).style(move || {
+                    let snapshot = read.get();
+                    style! {enabled:snapshot.page().allow_ads || snapshot.page().allow_trackers}
+                });
+                action(ui, "Reload page", Action::Reload);
+            });
+        },
+    );
+}
+
+fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
+    let expanded = signal(false);
+    let state = model.clone();
+    let overview = nav.clone();
+    let view = nav.view.clone();
+    ui.show_when(
+        move || view.get() == View::Overview,
+        move |ui| {
+            ui.column(style! {gap:6}, |ui| {
+                switch(
+                    ui,
+                    "Site protection",
+                    &state,
+                    Snapshot::protecting,
+                    |s| s.ads || s.trackers,
+                    Action::Protect,
+                );
+                let s = state.clone();
+                note(ui, move || {
+                    let m = s.get();
+                    let p = m.page();
+                    if !(m.ads || m.trackers) {
+                        "Off in Privacy".into()
+                    } else if p.allow_ads || p.allow_trackers {
+                        "Saved exception · all profiles".into()
+                    } else {
+                        "Uses defaults · edits apply to all profiles".into()
+                    }
+                });
+                let s = state.clone();
+                overview.row(ui, View::Requests, "Blocked requests", move || {
+                    s.get()
+                        .page()
+                        .blocked_requests
+                        .map_or_else(|| "Details  ›".into(), |n| format!("{n}  ›"))
+                });
+                let open = expanded.clone();
+                let caption = expanded.clone();
+                let toggle = ui.button("Site controls", move || open.update(|v| *v = !*v));
+                toggle.text(move || {
+                    if caption.get() {
+                        "Hide site controls".into()
+                    } else {
+                        "Site controls".into()
+                    }
+                });
+                options(ui, expanded.clone(), state.clone());
+                let cap = state.clone();
+                ui.show_when(
+                    move || cap.get().page().can_repair,
+                    |ui| {
+                        action(ui, "Site not working?", Action::Repair);
+                    },
+                );
+                action(ui, "Privacy settings", Action::Privacy)
+                    .style(|| style! {button_variant:ButtonVariant::Plain});
+            });
+        },
+    );
+    nav.detail(ui, View::Requests, "Blocked requests", move |ui| {
+        let s = model.clone();
+        ui.text(move || {
+            let m = s.get();
+            format!(
+                "Ads  {}     Trackers  {}",
+                m.page().blocked_ads,
+                m.page().blocked_trackers
+            )
+        });
+        note(ui, || {
+            "A request can match both categories. Hidden elements and player edits are separate."
+                .into()
+        });
+        let s = model.clone();
+        note(ui, move || {
+            s.get().lists.as_ref().map_or_else(
+                || "List information unavailable.".into(),
+                |l| l.summary.clone(),
+            )
+        });
+    });
+}
+
+fn surface(site: bool) -> Ui {
+    let mut ui = Ui::new(
+        "Site protection",
+        "dev.quiddance.lorica",
+        if site { 252. } else { 420. },
+        180.,
+    );
+    let ready = signal(false);
+    let view = signal(View::Overview);
+    let nav = Navigation {
+        view,
+        returning: signal(View::Overview),
+    };
+    let model = Rc::new(std::cell::OnceCell::<Model>::new());
+    let current = model.clone();
+    let received = ready.clone();
+    ui.on_snapshot(move |bytes| {
+        let next: Snapshot =
+            serde_json::from_slice(bytes).map_err(|_| "Invalid protection snapshot".to_string())?;
+        if next.site.is_some() != site
+            || next.site.as_ref().is_some_and(|p| {
+                p.host.is_empty()
+                    || p.host.contains(['/', '?', '#', '@', '\0'])
+                    || p.blocked_requests.is_some_and(|n| {
+                        n < p.blocked_ads.max(p.blocked_trackers)
+                            || n > p.blocked_ads.saturating_add(p.blocked_trackers)
+                    })
+            })
+        {
+            return Err("Wrong surface or invalid page summary".into());
+        }
+        if let Some(existing) = current.get() {
+            if existing.get().site.as_ref().map(|p| &p.host) != next.site.as_ref().map(|p| &p.host)
+            {
+                return Err("Remount for a new document".into());
+            }
+            existing.set(Rc::new(next));
+        } else {
+            let _ = current.set(signal(Rc::new(next)));
+            received.set(true);
+        }
+        Ok(())
+    });
+    ui.show_when(
+        move || ready.get(),
+        move |ui| {
+            let state = model.get().unwrap().clone();
+            ui.column(style! {gap:6}, |ui| {
+                if site {
+                    site_controls(ui, state.clone(), nav.clone());
+                } else {
+                    privacy_controls(ui, state.clone(), nav.clone());
+                }
+                let error = state.clone();
+                ui.show_when(
+                    move || error.get().error.is_some(),
+                    move |ui| {
+                        let s = state.clone();
+                        ui.text(move || s.get().error.clone().unwrap_or_default())
+                            .style(|| style! {error_text:true,font_size:12});
+                    },
+                );
+            });
+        },
+    );
+    ui
+}
+
+/// Mount in the host's Privacy group. The host supplies its exception editor.
+pub fn privacy() -> Ui {
+    surface(false)
+}
+/// Mount under the host's current document title and dispose on navigation.
+pub fn page() -> Ui {
+    surface(true)
+}

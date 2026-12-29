@@ -242,6 +242,18 @@ def prepare(correction):
         + "\x60\x60\x60json\n" + json.dumps(receipts, indent=2) + "\n\x60\x60\x60\n")
 
 
+def current_pointer(sha):
+    # The Contents API can transcode a binary signature. Fetch the exact
+    # Git blob named by the same SHA used for the conditional update.
+    require(re.fullmatch("[0-9a-f]{40}", sha), "invalid pointer blob")
+    blob = json.loads(run("gh", "api", REPO + "/git/blobs/" + sha))
+    require(blob["sha"] == sha and blob["encoding"] == "base64", "unexpected pointer blob")
+    wire = base64.b64decode(blob["content"])
+    require(run("git", "hash-object", "--stdin", data=wire).decode().strip() == sha,
+            "pointer blob mismatch")
+    return verify(wire)
+
+
 def promote():
     pointer = Path("v1.bin").read_bytes()
     revision = verify(pointer)["revision"]
@@ -254,7 +266,7 @@ def promote():
     branches = json.loads(run("gh", "api", REPO + "/git/matching-refs/heads/" + CHANNEL))
     if any(b["ref"] == "refs/heads/" + CHANNEL for b in branches):
         current = json.loads(run("gh", "api", PATH + "?ref=" + CHANNEL))
-        require(verify(base64.b64decode(current["content"]))["revision"] < revision, "stale sequence")
+        require(current_pointer(current["sha"])["revision"] < revision, "stale sequence")
         old = ["-f", "sha=" + current["sha"]]
     tag = f"{PREFIX}-{revision}"
     run("gh", "release", "create", tag, "lorica.bin", "--target", head, "--prerelease",

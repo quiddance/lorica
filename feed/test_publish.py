@@ -1,3 +1,4 @@
+import base64
 import json
 import unittest
 from pathlib import Path
@@ -16,6 +17,20 @@ class Channel(unittest.TestCase):
                                        (data.replace(b"Title: EasyList", b"Title: Other"), True)]:
             with self.assertRaises(ValueError):
                 publish.validate("EasyList", candidate, correction)
+
+    def test_current_pointer_is_binary_and_verified(self):
+        wire = bytes(range(256))
+        sha = publish.run("git", "hash-object", "--stdin", data=wire).decode().strip()
+        blob = json.dumps({"sha": sha, "encoding": "base64",
+                           "content": base64.encodebytes(wire).decode()})
+        with patch.object(publish, "run", side_effect=[blob, sha.encode()]) as run, \
+                patch.object(publish, "verify", return_value={"revision": 42}) as verify:
+            self.assertEqual(publish.current_pointer(sha)["revision"], 42)
+            self.assertEqual(run.call_args_list[0].args[-1], publish.REPO + "/git/blobs/" + sha)
+            verify.assert_called_once_with(wire)
+        with patch.object(publish, "run", side_effect=[blob, b"different"]):
+            with self.assertRaisesRegex(ValueError, "pointer blob mismatch"):
+                publish.current_pointer(sha)
 
     def test_correction_selects_only_numeric_tags(self):
         for value in ("main", "../latest", "0", "1?test"):

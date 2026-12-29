@@ -7,7 +7,7 @@ pub(super) const SCROLL_V1: &str = "cookie-scroll-v1";
 // The document must contain a matching, non-dismissed notice. Avoid overriding
 // the site's locks for another dialog. These selectors follow DOM changes
 // automatically, including removal, dismissal and late attachment.
-const ACTIVE: &str = r#":not([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],:is([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],dialog:not([open])) *)"#;
+const ACTIVE: &str = r#":not(dialog:not([open]),[hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],:is([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],dialog:not([open])) *)"#;
 const LOCK: &str = r#":is([style*="overflow:hidden" i],[style*="overflow:clip" i],[style*="overflow: hidden" i],[style*="overflow: clip" i],[style*="overflow-y:hidden" i],[style*="overflow-y:clip" i],[style*="overflow-y: hidden" i],[style*="overflow-y: clip" i],.ot-overflow-hidden,.no-scroll,.noscroll,.noScroll,.scroll-lock,.scroll-locked,.disable-scroll,.modal-open,.cookie-modal-open,.didomi-popup-open)"#;
 const FIXED: &str = r#":is([style*="position:fixed" i],[style*="position: fixed" i])"#;
 

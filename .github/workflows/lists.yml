@@ -4,6 +4,11 @@ on:
     - cron: '23 5 * * *'
   workflow_dispatch:
     inputs:
+      channel:
+        description: Signed list channel
+        type: choice
+        default: base
+        options: [base, easylist-germany, easylist-italy, easylist-cookie]
       correction:
         description: Reissue a previous signed revision (leave empty for current upstream)
         required: false
@@ -19,6 +24,10 @@ jobs:
     if: >-
       github.repository == 'quiddance/lorica' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' || vars.LORICA_PAUSED != 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(github.event_name == 'schedule' && '["base","easylist-germany","easylist-italy","easylist-cookie"]' || format('["{0}"]', inputs.channel)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: list-production
@@ -26,6 +35,7 @@ jobs:
       contents: write
     env:
       GH_REPO: quiddance/lorica
+      LORICA_CHANNEL: ${{ matrix.channel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -34,7 +44,7 @@ jobs:
         run: |
           rustup toolchain install 1.96.0 --profile minimal
           cargo +1.96.0 test --locked --release
-          cargo +1.96.0 build --locked --release --examples
+          cargo +1.96.0 build --locked --release --features cosmetic --examples
           mkdir stage
       - name: Validate sources and rehearse with an ephemeral signer
         working-directory: stage

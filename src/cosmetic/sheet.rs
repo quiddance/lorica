@@ -35,6 +35,30 @@ fn simple(selector: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
+// Share one budget across all selected inputs. Preserve the base layer,
+// then the smaller regional sets. Prefer common notice selectors from the
+// actual list before spending the remaining space on long-tail variants.
+struct Output<'a> {
+    css: String,
+    limit: usize,
+    emitted: HashSet<&'a str>,
+    remaining: usize,
+}
+
+const NOTICE_PRIORITY: &[&str] = &[
+    "#onetrust-banner-sdk",
+    "#cookie-banner",
+    "#cookieBanner",
+    ".cc-banner",
+    "#cookie-notice",
+    ".cookie-notice",
+    ".cookie-banner",
+    ".cookie-consent",
+    "#cookie-consent",
+    "#CybotCookiebotDialog",
+    "#cookie-law-info-bar",
+];
+
 impl Generic {
     pub(super) fn add(&mut self, category: Category, selector: &str) {
         if selector.len() > 256 || !simple(selector) {
@@ -58,38 +82,51 @@ impl Generic {
         }
     }
 
-    fn append(
-        &self,
-        output: &mut String,
+    fn append<'a>(
+        &'a self,
+        output: &mut Output<'a>,
         allowed: Categories,
-        emitted: &HashSet<&str>,
-        exceptions: Exceptions<'_>,
+        exceptions: &Exceptions<'_>,
+        priority: &[&str],
+        remember: bool,
     ) {
         if !allowed.blocked() {
             return;
         }
-        output.reserve(self.bytes);
         let mut group = 0;
-        for (name, sources) in &self.selectors {
+        let first = priority
+            .iter()
+            .filter_map(|name| self.selectors.get_key_value(*name));
+        for (name, sources) in first.chain(&self.selectors) {
+            if output.remaining == 0 {
+                break;
+            }
             let ads = allowed.ads && sources.ads && !exceptions.ads.contains(name.as_str());
             let trackers = allowed.trackers
                 && sources.trackers
                 && !exceptions.trackers.contains(name.as_str());
-            if (!ads && !trackers) || emitted.contains(name.as_str()) {
+            if (!ads && !trackers) || output.emitted.contains(name.as_str()) {
                 continue;
             }
-            if group != 0 {
-                output.push(',');
+            if output.css.len() + name.len() + 1 + DECLARATION.len() > output.limit {
+                break;
             }
-            output.push_str(name);
+            if group != 0 {
+                output.css.push(',');
+            }
+            output.remaining -= 1;
+            if remember {
+                output.emitted.insert(name.as_str());
+            }
+            output.css.push_str(name);
             group += 1;
             if group == GROUP {
-                output.push_str(DECLARATION);
+                output.css.push_str(DECLARATION);
                 group = 0;
             }
         }
         if group != 0 {
-            output.push_str(DECLARATION);
+            output.css.push_str(DECLARATION);
         }
     }
 }
@@ -99,8 +136,34 @@ impl Snapshot {
     /// removes the previous automatic layer. Use a native CSS API, never HTML.
     /// The maximum UTF-8 length is 320 KiB including both layers.
     pub fn stylesheet(&self, document: Document<'_>) -> String {
+        crate::packs::Supplements::default().stylesheet(self, document)
+    }
+}
+
+impl crate::packs::Supplements<'_> {
+    /// Apply the same frame and automatic hiding constraints to all layers.
+    /// Cookie rules do not inherit ad-list exceptions or the global ads switch.
+    pub fn stylesheet(self, base: &Snapshot, document: Document<'_>) -> String {
+        let regions: Vec<_> = [self.germany, self.italy].into_iter().flatten().collect();
         let mut exceptions = Exceptions::default();
-        let result = self.resolve(document, &mut exceptions);
+        let mut result = base.resolve(document, &mut exceptions, &regions);
+        let mut cookie_exceptions = Exceptions::default();
+        let mut cookie_allowed = Categories::default();
+        if let Some(cookie) = self.cookie {
+            let extra = cookie.resolve(
+                Document {
+                    enabled: Categories {
+                        ads: true,
+                        trackers: false,
+                    },
+                    ..document
+                },
+                &mut cookie_exceptions,
+                &[],
+            );
+            result.selectors.extend(extra.selectors);
+            cookie_allowed = extra.generic_allowed;
+        }
         let mut output = String::new();
         let mut emitted = HashSet::new();
         for name in &result.selectors {
@@ -111,9 +174,31 @@ impl Snapshot {
             output.push_str(name);
             output.push_str(DECLARATION);
         }
-        self.cosmetic
-            .generic
-            .append(&mut output, result.generic_allowed, &emitted, exceptions);
-        output
+        let mut output = Output {
+            limit: output.len() + MAX_GENERIC_BYTES,
+            css: output,
+            emitted,
+            remaining: MAX_SELECTORS,
+        };
+        let remember = !regions.is_empty() || self.cookie.is_some();
+        for snapshot in std::iter::once(base).chain(regions) {
+            snapshot.cosmetic.generic.append(
+                &mut output,
+                result.generic_allowed,
+                &exceptions,
+                &[],
+                remember,
+            );
+        }
+        if let Some(cookie) = self.cookie {
+            cookie.cosmetic.generic.append(
+                &mut output,
+                cookie_allowed,
+                &cookie_exceptions,
+                NOTICE_PRIORITY,
+                true,
+            );
+        }
+        output.css
     }
 }

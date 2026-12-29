@@ -19,7 +19,16 @@ fn main() {
     };
     let instance = Filter::new(Snapshot::bundled([(base, "||example.test^")]).unwrap());
     let dir = tempfile::tempdir().unwrap();
-    let mut worker = Updater::open(&instance, &[EASYLIST, EASYPRIVACY], key, dir.path()).unwrap();
+    let channel = env::var("LORICA_CHANNEL").unwrap_or_else(|_| "base".to_string());
+    let pack = lorica::packs::Pack::ALL
+        .into_iter()
+        .find(|p| p.source().id == channel);
+    let sources = match pack {
+        Some(p) => vec![p.source()],
+        None if channel == "base" => vec![EASYLIST, EASYPRIVACY],
+        None => panic!("unknown channel"),
+    };
+    let mut worker = Updater::open(&instance, &sources, key, dir.path()).unwrap();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -31,7 +40,48 @@ fn main() {
             .unwrap()
     );
     let current = instance.current();
-    let check = |url, source, kind| current.check(url, source, kind, "GET", Categories::ALL);
+    let check = |url: &str, source: &str, kind: &str| {
+        current.check(url, source, kind, "GET", Categories::ALL)
+    };
+    if let Some(pack) = pack {
+        use lorica::packs::Pack;
+        let (host, selector) = match pack {
+            Pack::Germany => ("adnx.de", "#WerbungOben"),
+            Pack::Italy => ("ad-hub.it", ".ad-fisso"),
+            Pack::Cookie => ("acconsento.click", "#onetrust-banner-sdk"),
+        };
+        assert!(
+            check(
+                &format!("https://{host}/fixture.js"),
+                "https://news.example/",
+                "script"
+            )
+            .ads
+        );
+        assert!(
+            !check(
+                "https://shop.example/checkout.js",
+                "https://shop.example/",
+                "script"
+            )
+            .blocked()
+        );
+        #[cfg(feature = "cosmetic")]
+        assert!(
+            current
+                .stylesheet(lorica::cosmetic::Document {
+                    url: "https://news.example/",
+                    frame: lorica::cosmetic::Frame::TopLevel,
+                    enabled: Categories::ALL,
+                    auto_hide: true
+                })
+                .contains(selector)
+        );
+        #[cfg(not(feature = "cosmetic"))]
+        let _ = selector;
+        println!("Verified {channel} revision {}", current.revision());
+        return;
+    }
     assert!(
         check(
             "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js",

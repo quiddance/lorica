@@ -4,7 +4,6 @@
 use adblock::{
     Engine,
     lists::{FilterSet, ParseOptions, RuleTypes, parse_filter},
-    request::Request,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -14,6 +13,7 @@ use std::{
 
 #[cfg(feature = "cosmetic")]
 pub mod cosmetic;
+pub mod packs;
 pub mod update;
 
 /// A list's category determines both its switch and its exception scope.
@@ -174,16 +174,9 @@ impl Snapshot {
         method: &str,
         enabled: Categories,
     ) -> Categories {
-        if !enabled.blocked() {
-            return Categories::default();
-        }
-        let Ok(req) = Request::new(url, initiator, kind, method) else {
-            return Categories::default();
-        };
-        Categories {
-            ads: enabled.ads && self.ads.check_network_request(&req).should_block(),
-            trackers: enabled.trackers && self.trackers.check_network_request(&req).should_block(),
-        }
+        packs::Supplements::default()
+            .check(self, url, initiator, kind, method, enabled)
+            .categories
     }
 }
 

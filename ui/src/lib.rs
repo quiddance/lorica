@@ -15,8 +15,26 @@ pub struct Snapshot {
     pub hiding: Option<bool>,
     pub exception_count: usize,
     pub lists: Option<Lists>,
+    /// Omit when the host cannot load optional lists.
+    #[serde(default)]
+    pub packs: Option<Packs>,
     pub site: Option<Site>,
     pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Region {
+    Germany,
+    Italy,
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Packs {
+    pub germany: bool,
+    pub italy: bool,
+    pub cookie: bool,
+    pub suggested: Option<Region>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -71,6 +89,9 @@ pub enum Action {
     Ads(bool),
     Trackers(bool),
     Hiding(bool),
+    Germany(bool),
+    Italy(bool),
+    Cookie(bool),
     Standard,
     Update,
     Exceptions,
@@ -247,7 +268,76 @@ impl Navigation {
     }
 }
 
+fn cookie_switch(ui: &mut Ui, model: &Model) {
+    switch(
+        ui,
+        "Block cookie banners",
+        model,
+        |s| s.packs.is_some_and(|p| p.cookie),
+        |s| s.packs.is_some(),
+        Action::Cookie,
+    );
+    note(ui, || {
+        "EasyList Cookie filters notices without accepting or rejecting cookies.".into()
+    });
+}
+
+fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
+    let cap = model.clone();
+    let state = model.clone();
+    ui.show_when(
+        move || cap.get().packs.is_some(),
+        move |ui| {
+            if regions {
+                ui.text(|| "Regional lists".into())
+                    .style(|| style! {font_size:13,font_weight:600});
+                switch(
+                    ui,
+                    "EasyList Germany",
+                    &state,
+                    |s| s.packs.is_some_and(|p| p.germany),
+                    |s| s.packs.is_some(),
+                    Action::Germany,
+                );
+                switch(
+                    ui,
+                    "EasyList Italy",
+                    &state,
+                    |s| s.packs.is_some_and(|p| p.italy),
+                    |s| s.packs.is_some(),
+                    Action::Italy,
+                );
+                let s = state.clone();
+                note(ui, move || {
+                    let value = s.get();
+                    if !value.ads {
+                        return "Regional lists are paused while Block ads is off.".into();
+                    }
+                    match value.packs.and_then(|p| p.suggested) {
+                        Some(Region::Germany) => {
+                            "Suggested for your language: EasyList Germany.".into()
+                        }
+                        Some(Region::Italy) => {
+                            "Suggested for your language: EasyList Italy.".into()
+                        }
+                        None => "Regional lists extend ad blocking for local sites.".into(),
+                    }
+                });
+            }
+            cookie_switch(ui, &state);
+            if regions {
+                note(ui, || {
+                    "Use Update now to fetch missing lists when automatic downloads are off.".into()
+                });
+            }
+        },
+    );
+}
+
 fn level(s: &Snapshot) -> &'static str {
+    if s.banners() {
+        return "Custom";
+    }
     match (s.ads, s.trackers, s.hiding) {
         (false, false, _) => "Off",
         (true, true, None | Some(true)) => "Standard",
@@ -306,11 +396,12 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                     "Hide matching elements",
                     &s,
                     |s| s.hiding.unwrap_or(false),
-                    |s| s.ads || s.trackers,
+                    |s| s.ads || s.trackers || s.banners(),
                     Action::Hiding,
                 );
             },
         );
+        optional_lists(ui, &state, false);
         note(ui, || {
             "Ads and trackers may overlap. Reload after changes. Site exceptions stay saved.".into()
         });
@@ -326,6 +417,7 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                 |l| l.details.clone(),
             )
         });
+        optional_lists(ui, &model, true);
         let s = model.clone();
         action(ui, "Update now", Action::Update)
             .style(move || style! {enabled:s.get().lists.as_ref().is_some_and(|l|l.can_update)});
@@ -336,8 +428,12 @@ impl Snapshot {
     fn page(&self) -> &Site {
         self.site.as_ref().expect("validated document surface")
     }
+    fn banners(&self) -> bool {
+        self.packs.is_some_and(|p| p.cookie)
+    }
     fn protecting(&self) -> bool {
-        (self.ads && !self.page().allow_ads) || (self.trackers && !self.page().allow_trackers)
+        ((self.ads || self.banners()) && !self.page().allow_ads)
+            || (self.trackers && !self.page().allow_trackers)
     }
 }
 
@@ -352,7 +448,7 @@ fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
                     "Allow ads",
                     &s,
                     |v| v.page().allow_ads,
-                    |v| v.ads,
+                    |v| v.ads || v.banners(),
                     Action::AllowAds,
                 );
                 switch(
@@ -363,9 +459,13 @@ fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
                     |v| v.trackers,
                     Action::AllowTrackers,
                 );
-                note(ui, || {
-                    "Changes apply to this exact host across profiles. Reload for network changes."
-                        .into()
+                let scope=s.clone();
+                note(ui, move || {
+                    if scope.get().banners() {
+                        "Allow ads also allows cookie banners on this host across profiles. Reload for network changes.".into()
+                    } else {
+                        "Changes apply to this exact host across profiles. Reload for network changes.".into()
+                    }
                 });
                 let read = s.clone();
                 action(ui, "Use defaults", Action::Reset).style(move || {
@@ -393,7 +493,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                     "Site protection",
                     &state,
                     Snapshot::protecting,
-                    |s| s.ads || s.trackers,
+                    |s| s.ads || s.trackers || s.banners(),
                     Action::Protect,
                 );
                 note(ui, || "Site changes apply across profiles.".into());
@@ -420,7 +520,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             .is_some_and(|r| r.ads_paused || r.revealed)
                         {
                             "Temporary repair"
-                        } else if !(m.ads || m.trackers) {
+                        } else if !(m.ads || m.trackers || m.banners()) {
                             "Off in Privacy"
                         } else if p.allow_ads || p.allow_trackers {
                             "Saved exception"
@@ -490,7 +590,12 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                 Some(n) => format!("{n} requests matched both categories."),
                 None => "Categories may overlap.".into(),
             };
-            format!("{message} Hidden elements are counted separately.")
+            let banners = if m.banners() {
+                " Ad counts include cookie banner requests."
+            } else {
+                ""
+            };
+            format!("{message}{banners} Hidden elements are counted separately.")
         });
         let s = requests.clone();
         let cap = requests.clone();

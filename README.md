@@ -53,6 +53,12 @@ Ok::<(), lorica::Error>(())
 
 Pass the initiating document, resource type and HTTP method on every check, including redirects. The application decides which categories are enabled. A matching exception in one source can undo an ordinary block in another source of the same category. Important rules retain priority.
 
+## Optional lists
+
+[Germany, Italy and cookie notices](LISTS.md#optional-production-channels) have independent signed feeds. Start each with an empty filter. Pass the selected snapshots to [`Supplements`](src/packs.rs) for each network and stylesheet decision. Removing a selection takes effect on the next decision. Reapply the stylesheet to update open pages. Regional lists share ad exceptions. For site exceptions and a temporary ad pause, omit the cookie snapshot on both request and stylesheet calls. Disabling ads globally leaves cookie filtering independent. Cookie filtering has its own result and never submits a consent decision.
+
+The Eidos component accepts an optional `packs` object with `germany`, `italy`, `cookie` and an optional `suggested` region. Only send a suggestion derived locally. Handle the three boolean operations of the same names. Both cookie switches display one confirmed value. Hosts supply list health and update timing.
+
 ## Resolve site selectors
 
 Enable the optional `cosmetic` feature to ask the same snapshot which elements to hide. The default build only checks network requests.

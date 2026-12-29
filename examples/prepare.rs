@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             EASYLIST,
             EASYPRIVACY,
             EASYLIST_GERMANY,
+            lorica::packs::EASYLIST_ITALY,
             FANBOY_ANNOYANCE,
             EASYLIST_COOKIE,
         ]

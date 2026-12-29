@@ -106,3 +106,37 @@ fn sheets_deduplicate_and_keep_notice_rules_independent() {
     doc.frame = Frame::Excluded;
     assert!(packs.stylesheet(&base, doc).is_empty());
 }
+
+#[cfg(feature = "cosmetic")]
+#[test]
+fn selected_lists_share_one_generic_budget() {
+    use lorica::cosmetic::{Document, Frame};
+    for length in [1, 20] {
+        let layer = |letter: char| {
+            let prefix = letter.to_string().repeat(length);
+            let mut text = "||example.org^\n".to_owned();
+            for n in 0..10000 {
+                text.push_str(&format!("##.{prefix}{n}\n"));
+            }
+            rules(&text)
+        };
+        let a = layer('a');
+        let b = layer('b');
+        let packs = Supplements {
+            germany: Some(&b),
+            ..Default::default()
+        };
+        let css = packs.stylesheet(
+            &a,
+            Document {
+                url: "https://news.test/",
+                frame: Frame::TopLevel,
+                auto_hide: true,
+                enabled: Categories::ALL,
+            },
+        );
+        assert!(css.len() <= 256 * 1024);
+        assert!(css.matches('.').count() <= 16384);
+        assert!(css.contains(".a") && css.contains(".b"));
+    }
+}

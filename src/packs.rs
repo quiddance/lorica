@@ -73,6 +73,7 @@ impl Filter {
 pub struct Supplements<'a> {
     pub germany: Option<&'a Snapshot>,
     pub italy: Option<&'a Snapshot>,
+    /// Omit for site ad exemptions and temporary ad pauses, independently of the global ads switch.
     pub cookie: Option<&'a Snapshot>,
 }
 

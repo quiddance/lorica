@@ -102,13 +102,16 @@ def italy():
     tree_sha = meta["commit"]["tree"]["sha"]
     require(re.fullmatch("[0-9a-f]{40}", tree_sha), "bad tree")
     tree = json.loads(upstream(f"https://api.github.com/repos/easylist/easylistitaly/git/trees/{tree_sha}?recursive=1"))
-    sizes = {e["path"]: e["size"] for e in tree["tree"] if e["type"] == "blob"}
+    files = {e["path"]: e for e in tree["tree"] if e["type"] == "blob" and e["mode"] == "100644"}
     require(not tree["truncated"] and tree["sha"] == meta["commit"]["tree"]["sha"], "incomplete tree")
     parts = [header.encode()]
     for section in ITALY_SECTIONS:
         name = f"easylistitaly_{section}.txt"
         data = upstream(f"https://raw.githubusercontent.com/easylist/easylistitaly/{commit}/easylistitaly/{name}")
-        require(len(data) == sizes[f"easylistitaly/{name}"] < 300000, "unexpected section size")
+        entry = files[f"easylistitaly/{name}"]
+        require(len(data) == entry["size"] < 300000, "unexpected section size")
+        require(run("git", "hash-object", "--stdin", data=data).decode().strip() == entry["sha"],
+                "section differs from upstream Git blob")
         parts.extend([f"! {name}\n".encode(), data, b"\n"])
     return b"".join(parts)
 

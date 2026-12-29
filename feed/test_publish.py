@@ -45,8 +45,9 @@ class Channel(unittest.TestCase):
 
     def test_pack_receipts_and_italian_manifest(self):
         meta = {"sha": "a"*40, "commit": {"tree": {"sha": "b"*40}}}
+        blob = publish.run("git", "hash-object", "--stdin", data=b"x"*11800).decode().strip()
         tree = {"sha": "b"*40, "truncated": False, "tree": [
-            {"path": f"easylistitaly/easylistitaly_{section}.txt", "size": 11800, "type": "blob"}
+            {"path": f"easylistitaly/easylistitaly_{section}.txt", "size": 11800, "type": "blob", "mode": "100644", "sha": blob}
             for section in publish.ITALY_SECTIONS]}
         with patch.object(publish, "upstream", side_effect=[
                 json.dumps(meta), json.dumps(tree), *([b"x"*11800]*14)]):
@@ -57,6 +58,10 @@ class Channel(unittest.TestCase):
                 publish.validate_pack("easylist-italy", bad, True)
         with patch.object(publish, "upstream", side_effect=[json.dumps(meta), json.dumps(tree), b"short"]):
             with self.assertRaises(ValueError):
+                publish.italy()
+
+        with patch.object(publish, "upstream", side_effect=[json.dumps(meta), json.dumps(tree), b"z"*11800]):
+            with self.assertRaisesRegex(ValueError, "Git blob"):
                 publish.italy()
 
     def test_cookie_checksum_and_age(self):

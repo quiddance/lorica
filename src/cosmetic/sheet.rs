@@ -35,6 +35,30 @@ fn simple(selector: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
+// Share one budget across all selected inputs. Preserve the base layer,
+// then the smaller regional sets. Prefer common notice selectors from the
+// actual list before spending the remaining space on long-tail variants.
+struct Output<'a> {
+    css: String,
+    limit: usize,
+    emitted: HashSet<&'a str>,
+    remaining: usize,
+}
+
+const NOTICE_PRIORITY: &[&str] = &[
+    "#onetrust-banner-sdk",
+    "#cookie-banner",
+    "#cookieBanner",
+    ".cc-banner",
+    "#cookie-notice",
+    ".cookie-notice",
+    ".cookie-banner",
+    ".cookie-consent",
+    "#cookie-consent",
+    "#CybotCookiebotDialog",
+    "#cookie-law-info-bar",
+];
+
 impl Generic {
     pub(super) fn add(&mut self, category: Category, selector: &str) {
         if selector.len() > 256 || !simple(selector) {
@@ -60,43 +84,49 @@ impl Generic {
 
     fn append<'a>(
         &'a self,
-        output: &mut String,
+        output: &mut Output<'a>,
         allowed: Categories,
-        emitted: &mut HashSet<&'a str>,
         exceptions: &Exceptions<'_>,
+        priority: &[&str],
         remember: bool,
     ) {
         if !allowed.blocked() {
             return;
         }
-        let limit = MAX_SITE_BYTES + MAX_GENERIC_BYTES;
         let mut group = 0;
-        for (name, sources) in &self.selectors {
+        let first = priority
+            .iter()
+            .filter_map(|name| self.selectors.get_key_value(*name));
+        for (name, sources) in first.chain(&self.selectors) {
+            if output.remaining == 0 {
+                break;
+            }
             let ads = allowed.ads && sources.ads && !exceptions.ads.contains(name.as_str());
             let trackers = allowed.trackers
                 && sources.trackers
                 && !exceptions.trackers.contains(name.as_str());
-            if (!ads && !trackers) || emitted.contains(name.as_str()) {
+            if (!ads && !trackers) || output.emitted.contains(name.as_str()) {
                 continue;
             }
-            if output.len() + name.len() + 1 + DECLARATION.len() > limit {
+            if output.css.len() + name.len() + 1 + DECLARATION.len() > output.limit {
                 break;
             }
             if group != 0 {
-                output.push(',');
+                output.css.push(',');
             }
+            output.remaining -= 1;
             if remember {
-                emitted.insert(name.as_str());
+                output.emitted.insert(name.as_str());
             }
-            output.push_str(name);
+            output.css.push_str(name);
             group += 1;
             if group == GROUP {
-                output.push_str(DECLARATION);
+                output.css.push_str(DECLARATION);
                 group = 0;
             }
         }
         if group != 0 {
-            output.push_str(DECLARATION);
+            output.css.push_str(DECLARATION);
         }
     }
 }
@@ -144,13 +174,19 @@ impl crate::packs::Supplements<'_> {
             output.push_str(name);
             output.push_str(DECLARATION);
         }
+        let mut output = Output {
+            limit: output.len() + MAX_GENERIC_BYTES,
+            css: output,
+            emitted,
+            remaining: MAX_SELECTORS,
+        };
         let remember = !regions.is_empty() || self.cookie.is_some();
         for snapshot in std::iter::once(base).chain(regions) {
             snapshot.cosmetic.generic.append(
                 &mut output,
                 result.generic_allowed,
-                &mut emitted,
                 &exceptions,
+                &[],
                 remember,
             );
         }
@@ -158,11 +194,11 @@ impl crate::packs::Supplements<'_> {
             cookie.cosmetic.generic.append(
                 &mut output,
                 cookie_allowed,
-                &mut emitted,
                 &cookie_exceptions,
-                false,
+                NOTICE_PRIORITY,
+                true,
             );
         }
-        output
+        output.css
     }
 }

@@ -296,3 +296,44 @@ fn packs_are_optional_and_share_one_confirmed_cookie_setting() {
     update(&mut ui, &s);
     assert!(!contains(&ui, "Block cookie banners"));
 }
+
+#[test]
+fn cookie_only_sites_can_be_exempted() {
+    let mut ui = App::new(lorica_ui::page);
+    let mut state = snapshot();
+    state.ads = false;
+    state.trackers = false;
+    state.packs = Some(lorica_ui::Packs {
+        cookie: true,
+        ..Default::default()
+    });
+    state.site = Some(Site {
+        host: "news.example".into(),
+        allow_ads: false,
+        allow_trackers: false,
+        blocked_ads: 2,
+        blocked_trackers: 4,
+        blocked_requests: Some(5),
+        can_repair: false,
+        repair: None,
+        hidden_elements: Some(12),
+        destinations: vec![lorica_ui::Destination {
+            host: "ad.example".into(),
+            ads: 2,
+            trackers: 1,
+            requests: 2,
+        }],
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    event(&mut ui, "Site protection", Some(false));
+    event(&mut ui, "Site controls", None);
+    assert!(contains(&ui, "also allows cookie banners"));
+    event(&mut ui, "Allow ads", Some(true));
+    assert_eq!(
+        intents(&mut ui),
+        [Action::Protect(false), Action::AllowAds(true)]
+    );
+    state.packs = None;
+    update(&mut ui, &state);
+    assert_eq!(event(&mut ui, "Site protection", Some(false)), 0);
+}

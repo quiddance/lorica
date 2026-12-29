@@ -51,18 +51,18 @@ class Channel(unittest.TestCase):
             for section in publish.ITALY_SECTIONS]}
         with patch.object(publish, "upstream", side_effect=[
                 json.dumps(meta), json.dumps(tree), *([b"x"*11800]*14)]):
-            source = publish.italy()
+            source = publish.regional("easylist-italy")
         self.assertEqual(publish.validate_pack("easylist-italy", source, False)["commit"], "a"*40)
         for bad in [source[:-50000], source.replace(b"Licenza", b"Changed"), source.replace(b"Italy", b"Other")]:
             with self.assertRaises(ValueError):
                 publish.validate_pack("easylist-italy", bad, True)
         with patch.object(publish, "upstream", side_effect=[json.dumps(meta), json.dumps(tree), b"short"]):
             with self.assertRaises(ValueError):
-                publish.italy()
+                publish.regional("easylist-italy")
 
         with patch.object(publish, "upstream", side_effect=[json.dumps(meta), json.dumps(tree), b"z"*11800]):
             with self.assertRaisesRegex(ValueError, "Git blob"):
-                publish.italy()
+                publish.regional("easylist-italy")
 
     def test_cookie_checksum_and_age(self):
         import hashlib
@@ -75,3 +75,15 @@ class Channel(unittest.TestCase):
         for bad, correction in [(data, False), (data[:-8], True), (data.replace(b"xx", b"xy", 1), True)]:
             with self.assertRaises(ValueError):
                 publish.validate_pack("easylist-cookie", bad, correction)
+
+
+    def test_reviewed_regional_manifests(self):
+        for name, count in [("china", 1), ("dutch", 12), ("portuguese", 24), ("spanish", 24)]:
+            pack = "easylist-" + name
+            paths = publish.sections(pack)
+            self.assertEqual(len(paths), count)
+            self.assertEqual(len(set(paths)), count)
+            self.assertTrue(all(p.startswith("easylist" + name) and p.endswith(".txt") for p in paths))
+            self.assertIn(publish.AUTHORS[pack], publish.credits(pack))
+        with self.assertRaises(ValueError):
+            publish.sections("easylist-unknown")

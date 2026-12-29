@@ -8,7 +8,7 @@ on:
         description: Signed list channel
         type: choice
         default: base
-        options: [base, easylist-germany, easylist-italy, easylist-cookie]
+        options: [base, easylist-germany, easylist-italy, easylist-cookie, easylist-china, easylist-dutch, easylist-portuguese, easylist-spanish]
       correction:
         description: Reissue a previous signed revision (leave empty for current upstream)
         required: false
@@ -27,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: ${{ fromJSON(github.event_name == 'schedule' && '["base","easylist-germany","easylist-italy","easylist-cookie"]' || format('["{0}"]', inputs.channel)) }}
+        channel: ${{ fromJSON(github.event_name == 'schedule' && '["base","easylist-germany","easylist-italy","easylist-cookie","easylist-china","easylist-dutch","easylist-portuguese","easylist-spanish"]' || format('["{0}"]', inputs.channel)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: list-production

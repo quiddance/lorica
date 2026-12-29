@@ -276,6 +276,9 @@ fn packs_are_optional_and_share_one_confirmed_cookie_setting() {
         ..Default::default()
     });
     assert_eq!(update(&mut ui, &s), 1);
+    assert!(!contains(&ui, "EasyList Italy"));
+    event(&mut ui, "Regional lists", None);
+    assert!(!contains(&ui, "EasyList China"));
     assert!(contains(&ui, "Suggested for your language"));
     assert!(intents(&mut ui).is_empty());
     event(&mut ui, "EasyList Germany", Some(true));
@@ -344,4 +347,39 @@ fn cookie_only_sites_can_be_exempted() {
     state.packs = None;
     update(&mut ui, &state);
     assert_eq!(event(&mut ui, "Site protection", Some(false)), 0);
+}
+
+#[test]
+fn expanded_catalog_preserves_selection_and_skips_unavailable_sources() {
+    let mut app = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    state.packs = Some(lorica_ui::Packs {
+        china: Some(false),
+        dutch: Some(true),
+        spanish: Some(false),
+        portuguese: Some(false),
+        ..Default::default()
+    });
+    update(&mut app, &state);
+    event(&mut app, "Filter lists", None);
+    assert!(!contains(&app, "EasyList Dutch") && contains(&app, "1 selected"));
+    event(&mut app, "Regional lists", None);
+    for name in ["China", "Dutch", "Portuguese", "Spanish"] {
+        event(&mut app, &format!("EasyList {name}"), Some(name != "Dutch"));
+    }
+    assert_eq!(
+        intents(&mut app),
+        [
+            Action::China(true),
+            Action::Dutch(false),
+            Action::Portuguese(true),
+            Action::Spanish(true)
+        ]
+    );
+    state.packs.as_mut().unwrap().china = Some(true);
+    update(&mut app, &state);
+    assert!(contains(&app, "EasyList China") && contains(&app, "2 selected"));
+    event(&mut app, "Regional lists", None);
+    assert!(!contains(&app, "EasyList Dutch") && contains(&app, "Block cookie banners"));
+    assert!(intents(&mut app).is_empty());
 }

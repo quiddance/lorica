@@ -48,6 +48,10 @@ fn main() {
         let (host, selector) = match pack {
             Pack::Germany => ("adnx.de", "#WerbungOben"),
             Pack::Italy => ("ad-hub.it", ".ad-fisso"),
+            Pack::China => ("l83ag8vxw.com", "#ADtip"),
+            Pack::Dutch => ("crnsgngrpj.nl", "#adBoven"),
+            Pack::Portuguese => ("adsmaster.dev", "#ads-recentes-home"),
+            Pack::Spanish => ("adzonestatic.com", "#PublicidadSuperior"),
             Pack::Cookie => ("acconsento.click", "#onetrust-banner-sdk"),
         };
         assert!(

@@ -33,6 +33,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             EASYLIST_COOKIE,
         ]
         .into_iter()
+        .chain(lorica::packs::Pack::ALL.map(|pack| pack.source()))
         .find(|s| s.id == id)
         .ok_or("unknown source")?;
         let data = read_limited(File::open(path)?)?;

@@ -15,10 +15,22 @@ pub enum Pack {
     Germany,
     Italy,
     Cookie,
+    China,
+    Dutch,
+    Portuguese,
+    Spanish,
 }
 
 impl Pack {
-    pub const ALL: [Self; 3] = [Self::Germany, Self::Italy, Self::Cookie];
+    pub const ALL: [Self; 7] = [
+        Self::Germany,
+        Self::Italy,
+        Self::Cookie,
+        Self::China,
+        Self::Dutch,
+        Self::Portuguese,
+        Self::Spanish,
+    ];
 
     pub const fn source(self) -> Source<'static> {
         match self {
@@ -29,6 +41,26 @@ impl Pack {
             Self::Italy => Source {
                 minimum: 750,
                 ..EASYLIST_ITALY
+            },
+            Self::China => Source {
+                id: "easylist-china",
+                category: Category::Ads,
+                minimum: 7000,
+            },
+            Self::Dutch => Source {
+                id: "easylist-dutch",
+                category: Category::Ads,
+                minimum: 250,
+            },
+            Self::Portuguese => Source {
+                id: "easylist-portuguese",
+                category: Category::Ads,
+                minimum: 175,
+            },
+            Self::Spanish => Source {
+                id: "easylist-spanish",
+                category: Category::Ads,
+                minimum: 350,
             },
             Self::Cookie => Source {
                 minimum: 1300,
@@ -45,6 +77,10 @@ impl Pack {
             .to_ascii_lowercase()
             .as_str()
         {
+            "zh" => Some(Self::China),
+            "nl" => Some(Self::Dutch),
+            "pt" => Some(Self::Portuguese),
+            "es" => Some(Self::Spanish),
             "de" => Some(Self::Germany),
             "it" => Some(Self::Italy),
             _ => None,
@@ -83,7 +119,38 @@ pub struct Decision {
     pub cookie: bool,
 }
 
+/// A bounded set of optional inputs. Missing sources never enable themselves.
+/// Use the same selection for network decisions and the document sheet.
+#[derive(Default, Clone, Copy)]
+pub struct Selection<'a> {
+    pub regions: [Option<&'a Snapshot>; 6],
+    pub cookie: Option<&'a Snapshot>,
+}
+
+impl<'a> From<Supplements<'a>> for Selection<'a> {
+    fn from(old: Supplements<'a>) -> Self {
+        Self {
+            regions: [old.germany, old.italy, None, None, None, None],
+            cookie: old.cookie,
+        }
+    }
+}
+
 impl Supplements<'_> {
+    pub fn check(
+        self,
+        base: &Snapshot,
+        url: &str,
+        initiator: &str,
+        kind: &str,
+        method: &str,
+        enabled: Categories,
+    ) -> Decision {
+        Selection::from(self).check(base, url, initiator, kind, method, enabled)
+    }
+}
+
+impl Selection<'_> {
     pub fn check(
         self,
         base: &Snapshot,
@@ -100,11 +167,11 @@ impl Supplements<'_> {
             return Decision::default();
         };
         let mut ads = false;
-        if enabled.ads && self.germany.is_none() && self.italy.is_none() {
+        if enabled.ads && self.regions.iter().all(Option::is_none) {
             ads = base.ads.check_network_request(&request).should_block();
         } else if enabled.ads {
             let mut excepted = false;
-            for snapshot in [Some(base), self.germany, self.italy].into_iter().flatten() {
+            for snapshot in std::iter::once(base).chain(self.regions.into_iter().flatten()) {
                 let result = snapshot
                     .ads
                     .check_network_request_subset(&request, false, true);

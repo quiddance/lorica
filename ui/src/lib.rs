@@ -247,19 +247,29 @@ impl Navigation {
             move || view.get() == target,
             move |ui| {
                 ui.column(style! {gap:10}, |ui| {
-                    ui.row(style! {align:Align::Center,gap:10}, |ui| {
+                    ui.row(style! {align:Align::Center,gap:8}, |ui| {
                         let back = nav.clone();
                         let sink = ui.host_intents();
-                        ui.button("Back", move || {
+                        let leave = move || {
                             if target == View::Requests {
                                 send(&sink, Action::Inspect(false));
                             }
                             back.returning.set(target);
                             back.view.set(View::Overview);
-                        })
-                        .request_focus();
-                        ui.text(move || title.into())
-                            .style(|| style! {font_size:13,font_weight:600,shrink:1});
+                        };
+                        if matches!(target, View::Level | View::Lists) {
+                            let button = ui.button_content("Back", leave, |ui| {
+                                ui.text(|| "‹".into()).style(|| style! {font_size:20});
+                                ui.text(move || title.into()).style(|| style! {font_size:13,font_weight:600,shrink:1});
+                            });
+                            button.button_accessible_label(move || format!("Back, {title}"));
+                            button.style(|| style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:6,min_height:28,padding_x:2,padding_y:0});
+                            button.request_focus();
+                        } else {
+                            ui.button("Back", leave).request_focus();
+                            ui.text(move || title.into())
+                                .style(|| style! {font_size:13,font_weight:600,shrink:1});
+                        }
                     });
                     content(ui);
                 });
@@ -268,18 +278,8 @@ impl Navigation {
     }
 }
 
-fn cookie_switch(ui: &mut Ui, model: &Model) {
-    switch(
-        ui,
-        "Block cookie banners",
-        model,
-        |s| s.packs.is_some_and(|p| p.cookie),
-        |s| s.packs.is_some(),
-        Action::Cookie,
-    );
-    note(ui, || {
-        "EasyList Cookie filters notices without accepting or rejecting cookies.".into()
-    });
+fn separator(ui: &mut Ui) {
+    ui.column(style! {height:1,background:0x88888840}, |_| {});
 }
 
 fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
@@ -288,48 +288,117 @@ fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
     ui.show_when(
         move || cap.get().packs.is_some(),
         move |ui| {
-            if regions {
-                ui.text(|| "Regional lists".into())
-                    .style(|| style! {font_size:13,font_weight:600});
-                switch(
-                    ui,
-                    "EasyList Germany",
-                    &state,
-                    |s| s.packs.is_some_and(|p| p.germany),
-                    |s| s.packs.is_some(),
-                    Action::Germany,
-                );
-                switch(
-                    ui,
-                    "EasyList Italy",
-                    &state,
-                    |s| s.packs.is_some_and(|p| p.italy),
-                    |s| s.packs.is_some(),
-                    Action::Italy,
-                );
-                let s = state.clone();
-                note(ui, move || {
-                    let value = s.get();
-                    if !value.ads {
-                        return "Regional lists are paused while Block ads is off.".into();
-                    }
-                    match value.packs.and_then(|p| p.suggested) {
-                        Some(Region::Germany) => {
-                            "Suggested for your language: EasyList Germany.".into()
-                        }
-                        Some(Region::Italy) => {
-                            "Suggested for your language: EasyList Italy.".into()
-                        }
-                        None => "Regional lists extend ad blocking for local sites.".into(),
-                    }
+            // Conditional content has its own layout. Keep row spacing
+            // independent of the parent and of optional help text.
+            ui.column(style! {gap:9}, |ui| {
+                separator(ui);
+                if regions {
+                    switch(
+                        ui,
+                        "EasyList Germany",
+                        &state,
+                        |s| s.packs.is_some_and(|p| p.germany),
+                        |s| s.packs.is_some(),
+                        Action::Germany,
+                    );
+                    separator(ui);
+                    switch(
+                        ui,
+                        "EasyList Italy",
+                        &state,
+                        |s| s.packs.is_some_and(|p| p.italy),
+                        |s| s.packs.is_some(),
+                        Action::Italy,
+                    );
+                    ui.column(style! {gap:0}, |ui| {
+                        let s = state.clone();
+                        let hint = state.clone();
+                        ui.show_when(
+                            move || {
+                                let v = s.get();
+                                !v.ads || v.packs.is_some_and(|p| p.suggested.is_some())
+                            },
+                            move |ui| {
+                                let s = hint.clone();
+                                note(ui, move || {
+                                    let value = s.get();
+                                    if !value.ads {
+                                        return "Regional lists are paused while Block ads is off."
+                                            .into();
+                                    }
+                                    match value.packs.and_then(|p| p.suggested) {
+                                        Some(Region::Germany) => {
+                                            "Suggested for your language: EasyList Germany.".into()
+                                        }
+                                        Some(Region::Italy) => {
+                                            "Suggested for your language: EasyList Italy.".into()
+                                        }
+                                        None => String::new(),
+                                    }
+                                });
+                            },
+                        );
+                        separator(ui);
+                    });
+                }
+                ui.column(style! {gap:2}, |ui| {
+                    switch(
+                        ui,
+                        "Block cookie banners",
+                        &state,
+                        |s| s.packs.is_some_and(|p| p.cookie),
+                        |s| s.packs.is_some(),
+                        Action::Cookie,
+                    );
+                    note(ui, || {
+                        "Hides notices without accepting or rejecting cookies.".into()
+                    });
                 });
-            }
-            cookie_switch(ui, &state);
-            if regions {
-                note(ui, || {
-                    "Use Update now to fetch missing lists when automatic downloads are off.".into()
-                });
-            }
+                if regions {
+                    separator(ui);
+                }
+            });
+        },
+    );
+}
+
+fn list_status(ui: &mut Ui, model: &Model) {
+    let expanded = signal(false);
+    let toggle = expanded.clone();
+    let s = model.clone();
+    let open = expanded.clone();
+    ui.row(style! {gap:8,align:Align::Center}, |ui| {
+        let details = ui.button_content("List details", move || toggle.set(!toggle.get()), |ui| {
+            ui.text(move || if open.get() { "⌄".into() } else { "›".into() })
+                .style(|| style! {font_size:14,opacity:0.72,min_width:14,shrink:0});
+            ui.text(move || s.get().lists.as_ref().map_or_else(|| "Lists unavailable".into(), |l| l.summary.clone()))
+                .style(|| style! {font_size:12,opacity:0.76,shrink:1,min_width:0});
+        });
+        let s = model.clone();
+        let read = expanded.clone();
+        details.button_accessible_label(move || {
+            let value = s.get();
+            let status = value.lists.as_ref().map_or("Unavailable", |l| l.summary.as_str());
+            format!("List details, {status}, {}", if read.get() { "expanded" } else { "collapsed" })
+        });
+        let s = model.clone();
+        details.style(move || style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:4,min_height:28,padding_x:2,padding_y:0,shrink:1,min_width:0,enabled:s.get().lists.is_some()});
+        ui.column(style! {grow:1}, |_| {});
+        let s = model.clone();
+        action(ui, "Update now", Action::Update)
+            .style(move || style! {shrink:0,enabled:s.get().lists.as_ref().is_some_and(|l|l.can_update)});
+    });
+    let source = model.clone();
+    ui.show_when(
+        move || expanded.get(),
+        move |ui| {
+            let s = source.clone();
+            note(ui, move || {
+                s.get().lists.as_ref().map_or_else(
+                    || "List information unavailable.".into(),
+                    |l| l.details.clone(),
+                )
+            });
         },
     );
 }
@@ -377,7 +446,9 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     );
     let state = model.clone();
     nav.detail(ui, View::Level, "Protection level", move |ui| {
+        separator(ui);
         switch(ui, "Block ads", &state, |s| s.ads, |_| true, Action::Ads);
+        separator(ui);
         switch(
             ui,
             "Block trackers",
@@ -391,36 +462,32 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
         ui.show_when(
             move || cap.get().hiding.is_some(),
             move |ui| {
-                switch(
-                    ui,
-                    "Hide matching elements",
-                    &s,
-                    |s| s.hiding.unwrap_or(false),
-                    |s| s.ads || s.trackers || s.banners(),
-                    Action::Hiding,
-                );
+                ui.column(style! {gap:9}, |ui| {
+                    separator(ui);
+                    switch(
+                        ui,
+                        "Hide matching elements",
+                        &s,
+                        |s| s.hiding.unwrap_or(false),
+                        |s| s.ads || s.trackers || s.banners(),
+                        Action::Hiding,
+                    );
+                });
             },
         );
         optional_lists(ui, &state, false);
-        note(ui, || {
-            "Ads and trackers may overlap. Reload after changes. Site exceptions stay saved.".into()
+        separator(ui);
+        ui.row(style! {gap:8,align:Align::Center}, |ui| {
+            ui.text(|| "Reload after changes. Site exceptions stay saved.".into())
+                .style(|| style! {font_size:12,opacity:0.74,grow:1,shrink:1,min_width:0});
+            let s = state.clone();
+            action(ui, "Use Standard", Action::Standard)
+                .style(move || style! {shrink:0,enabled:level(&s.get())!="Standard"});
         });
-        let s = state.clone();
-        action(ui, "Use Standard", Action::Standard)
-            .style(move || style! {enabled:level(&s.get())!="Standard"});
     });
     nav.detail(ui, View::Lists, "Filter lists", move |ui| {
-        let s = model.clone();
-        note(ui, move || {
-            s.get().lists.as_ref().map_or_else(
-                || "List information unavailable.".into(),
-                |l| l.details.clone(),
-            )
-        });
         optional_lists(ui, &model, true);
-        let s = model.clone();
-        action(ui, "Update now", Action::Update)
-            .style(move || style! {enabled:s.get().lists.as_ref().is_some_and(|l|l.can_update)});
+        list_status(ui, &model);
     });
 }
 
@@ -774,7 +841,7 @@ fn surface(site: bool) -> Ui {
         move || ready.get(),
         move |ui| {
             let state = model.get().unwrap().clone();
-            ui.column(style! {gap:6}, |ui| {
+            ui.column(style! {gap:if site { 6 } else { 0 }}, |ui| {
                 if site {
                     site_controls(ui, state.clone(), nav.clone());
                 } else {

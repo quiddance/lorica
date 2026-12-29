@@ -1,6 +1,31 @@
 use eidos::{Bytes, Commands, Ui, eidos_ui_event, eidos_ui_snapshot, eidos_ui_updates};
 use lorica_ui::{Action, Site, Snapshot};
 
+struct App(*mut Ui);
+impl App {
+    fn new(factory: fn() -> Ui) -> Self {
+        let app = eidos::create_app(factory);
+        assert!(!app.is_null());
+        Self(app)
+    }
+}
+// The test is the sole owner and uses the app only on the creating thread.
+impl std::ops::Deref for App {
+    type Target = Ui;
+    fn deref(&self) -> &Ui {
+        unsafe { &*self.0 }
+    }
+}
+impl std::ops::DerefMut for App {
+    fn deref_mut(&mut self) -> &mut Ui {
+        unsafe { &mut *self.0 }
+    }
+}
+impl Drop for App {
+    fn drop(&mut self) {
+        unsafe { eidos::eidos_ui_destroy(self.0) }
+    }
+}
 fn snapshot() -> Snapshot {
     Snapshot {
         ads: true,
@@ -27,7 +52,7 @@ fn event(ui: &mut Ui, label: &str, checked: Option<bool>) -> i32 {
     let nodes = ui.inspect();
     let id = nodes
         .iter()
-        .find(|n| n.label == label)
+        .find(|n| n.label == label || n.label.starts_with(&format!("{label}, ")))
         .or_else(|| nodes.iter().find(|n| n.text == label))
         .unwrap_or_else(|| panic!("Missing {label} in {nodes:?}"))
         .id;
@@ -63,7 +88,7 @@ fn contains(ui: &Ui, text: &str) -> bool {
 }
 #[test]
 fn privacy_reconciles_host_values_and_keeps_details_mounted() {
-    let mut ui = lorica_ui::privacy();
+    let mut ui = App::new(lorica_ui::privacy);
     let mut state = snapshot();
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "Standard"));
@@ -89,7 +114,7 @@ fn privacy_reconciles_host_values_and_keeps_details_mounted() {
 }
 #[test]
 fn page_does_not_sum_categories_or_retarget_queued_actions() {
-    let mut ui = lorica_ui::page();
+    let mut ui = App::new(lorica_ui::page);
     let mut state = snapshot();
     assert_eq!(update(&mut ui, &state), 0);
     state.site = Some(Site {
@@ -103,6 +128,11 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     });
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "5  ›"));
+    assert!(
+        ui.inspect()
+            .iter()
+            .any(|n| n.label == "Blocked requests, 5")
+    );
     assert!(!contains(&ui, "Allow ads"));
     assert!(!contains(&ui, "Site not working?"));
     assert_eq!(event(&mut ui, "Site controls", None), 1);
@@ -117,6 +147,41 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     state.site.as_mut().unwrap().blocked_requests = None;
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "Details"));
+    assert!(
+        ui.inspect()
+            .iter()
+            .any(|n| n.label == "Blocked requests, Details")
+    );
     state.site.as_mut().unwrap().host = "other.example".into();
     assert_eq!(update(&mut ui, &state), 0);
+}
+
+#[test]
+fn reject_invalid_text_before_mount_and_before_replacing_state() {
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    state.lists = Some(lorica_ui::Lists {
+        summary: "2 active".into(),
+        details: "Packaged lists".into(),
+        can_update: true,
+    });
+    let mut bad = state.clone();
+    bad.lists.as_mut().unwrap().details = "not\0visible".into();
+    assert_eq!(update(&mut ui, &bad), 0);
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(update(&mut ui, &bad), 0);
+    bad = state.clone();
+    bad.lists.as_mut().unwrap().summary.push('\0');
+    assert_eq!(update(&mut ui, &bad), 0);
+    bad = state.clone();
+    bad.error = Some("error\0".into());
+    assert_eq!(update(&mut ui, &bad), 0);
+    assert!(contains(&ui, "2 active"));
+    assert_eq!(event(&mut ui, "Filter lists", None), 1);
+    assert!(contains(&ui, "Packaged lists"));
+    assert_eq!(event(&mut ui, "Update now", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Update]);
+    state.lists.as_mut().unwrap().can_update = false;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Update now", None), 0);
 }

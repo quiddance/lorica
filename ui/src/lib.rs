@@ -127,11 +127,16 @@ fn link(
     press: impl FnMut() + 'static,
     summary: impl Fn() -> String + 'static,
 ) -> Element {
+    let spoken = Rc::new(summary);
+    let visible = spoken.clone();
     let button = ui.button_content(title, press, |ui| {
         ui.text(move || title.into())
             .style(|| style! {font_size:13,grow:1,shrink:1,min_width:0});
-        ui.text(summary)
+        ui.text(move || visible())
             .style(|| style! {font_size:12,opacity:0.74,shrink:1,min_width:0});
+    });
+    button.button_accessible_label(move || {
+        format!("{title}, {}", spoken().trim_end_matches('›').trim_end())
     });
     button.style(
         || style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,min_height:32},
@@ -417,7 +422,14 @@ fn surface(site: bool) -> Ui {
     ui.on_snapshot(move |bytes| {
         let next: Snapshot =
             serde_json::from_slice(bytes).map_err(|_| "Invalid protection snapshot".to_string())?;
-        if next.site.is_some() != site
+        // Eidos labels cannot contain NUL. Check collapsed details too, before
+        // any signal writes, so rejection leaves the mounted surface usable.
+        if next.error.as_ref().is_some_and(|v| v.contains('\0'))
+            || next
+                .lists
+                .as_ref()
+                .is_some_and(|l| l.summary.contains('\0') || l.details.contains('\0'))
+            || next.site.is_some() != site
             || next.site.as_ref().is_some_and(|p| {
                 p.host.is_empty()
                     || p.host.contains(['/', '?', '#', '@', '\0'])

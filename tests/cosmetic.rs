@@ -274,3 +274,129 @@ news.example#@#.restored",
         selectors(&[".slot"])
     );
 }
+
+#[test]
+fn native_sheet_keeps_exceptions_local_and_respects_generic_policy() {
+    let rules = Snapshot::bundled([
+        (
+            ADS,
+            "||ads.example^
+##.slot
+##.slot
+##.both
+###billboard
+##.local
+news.example##.local
+news.example#@#.both
+news.example#@##billboard
+@@||quiet.example^$generichide
+quiet.example##.specific",
+        ),
+        (TRACKERS, "||stats.example^\n##.both\n##.pixel"),
+    ])
+    .unwrap();
+    let css = rules.stylesheet(PAGE);
+    assert_eq!(
+        css,
+        ".local{display:none!important}\n.both,.pixel,.slot{display:none!important}\n"
+    );
+    let ads = Document {
+        enabled: Categories {
+            ads: true,
+            trackers: false,
+        },
+        ..PAGE
+    };
+    assert_eq!(
+        rules.stylesheet(ads),
+        ".local{display:none!important}\n.slot{display:none!important}\n"
+    );
+    assert!(
+        rules
+            .stylesheet(Document {
+                url: "https://other.example/",
+                ..ads
+            })
+            .contains("#billboard")
+    );
+    assert_eq!(
+        rules.stylesheet(Document {
+            url: "https://quiet.example/",
+            ..PAGE
+        }),
+        ".specific{display:none!important}\n.both,.pixel{display:none!important}\n"
+    );
+    assert!(
+        rules
+            .stylesheet(Document {
+                auto_hide: false,
+                ..PAGE
+            })
+            .is_empty()
+    );
+    assert!(
+        rules
+            .stylesheet(Document {
+                frame: Frame::Excluded,
+                ..PAGE
+            })
+            .is_empty()
+    );
+    assert_eq!(rules.stylesheet(PAGE), css);
+}
+
+#[test]
+fn generic_batches_accept_only_simple_names_and_stay_bounded() {
+    let mut list = "||ads.example^
+##.bad,div
+##.bad:hover
+##.bad{color:red}
+##.bad > *
+##.0bad
+##.bad\\a
+##.bad:remove()
+##+js(bad)
+##*
+##.bad[attribute]
+"
+    .to_owned();
+    for i in 0..17_000 {
+        list.push_str(&format!("##.ad_{i}\n"));
+    }
+    let rules = Snapshot::bundled([(ADS, list.as_str())]).unwrap();
+    let css = rules.stylesheet(PAGE);
+    assert!(!css.contains("bad"));
+    assert!(css.contains(".ad_16383"));
+    assert!(!css.contains(".ad_16384"));
+    assert_eq!(css.lines().count(), 256);
+    assert!(css.lines().all(|line| line.split(',').count() == 64));
+    assert!(css.len() <= 256 * 1024);
+}
+
+#[test]
+fn byte_limits_never_split_a_selector_or_a_declaration() {
+    let mut list = "||ads.example^\n".to_owned();
+    for i in 0..1500 {
+        let name = format!("{}_{i}", "a".repeat(240));
+        list.push_str(&format!("##.{name}\nnews.example###site_{name}\n"));
+    }
+    let rules = Snapshot::bundled([(ADS, list.as_str())]).unwrap();
+    let css = rules.stylesheet(PAGE);
+    assert!((300 * 1024..=320 * 1024).contains(&css.len()));
+    assert!(
+        css.lines()
+            .all(|line| line.ends_with("{display:none!important}"))
+    );
+}
+
+#[test]
+fn site_overflow_does_not_suppress_an_eligible_generic_rule() {
+    let mut list = "||ads.example^\n##.zzz\nnews.example##.zzz\n".to_owned();
+    for i in 0..1000 {
+        list.push_str(&format!("news.example##.ad_{i}{}\n", "a".repeat(80)));
+    }
+    let css = Snapshot::bundled([(ADS, list.as_str())])
+        .unwrap()
+        .stylesheet(PAGE);
+    assert_eq!(css.matches(".zzz{display:none!important}").count(), 1);
+}

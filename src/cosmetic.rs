@@ -1,4 +1,5 @@
-//! Optional, site-specific element hiding. The browser owns styles and document lifetimes.
+//! Optional, document-scoped element hiding. The browser owns styles and document lifetimes.
+mod sheet;
 use crate::{Categories, Category, Snapshot};
 use adblock::lists::{ParseOptions, ParsedLine, RuleTypes, parse_filter};
 use std::{
@@ -33,7 +34,7 @@ pub struct Document<'a> {
 pub struct Hiding {
     /// Deduplicated selectors for a host-owned, fixed display:none declaration.
     pub selectors: BTreeSet<String>,
-    /// Categories eligible for future generic matching after $generichide exceptions.
+    /// Categories eligible for generic matching after $generichide exceptions.
     /// No generic matching is performed by this method.
     pub generic_allowed: Categories,
 }
@@ -47,6 +48,14 @@ impl Snapshot {
     /// Recompute on policy, URL, frame or snapshot changes. An empty result clears
     /// the automatic hiding layer, without affecting any manual styles.
     pub fn hiding(&self, document: Document<'_>) -> Hiding {
+        self.resolve(document, &mut sheet::Exceptions::default())
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        document: Document<'_>,
+        exceptions: &mut sheet::Exceptions<'a>,
+    ) -> Hiding {
         let mut result = Hiding::default();
         if !document.auto_hide || !document.enabled.blocked() {
             return result;
@@ -61,24 +70,26 @@ impl Snapshot {
             _ => return result,
         }
         let scopes = document_scopes(&url);
-        for (enabled, engine, index, allowed) in [
+        for (enabled, engine, index, allowed, unhide) in [
             (
                 document.enabled.ads,
                 &self.ads,
                 &self.cosmetic.ads,
                 &mut result.generic_allowed.ads,
+                &mut exceptions.ads,
             ),
             (
                 document.enabled.trackers,
                 &self.trackers,
                 &self.cosmetic.trackers,
                 &mut result.generic_allowed.trackers,
+                &mut exceptions.trackers,
             ),
         ] {
             if enabled {
                 let rules = engine.url_cosmetic_resources(url.as_str());
                 *allowed = !rules.generichide;
-                index.collect(&scopes, &mut result.selectors);
+                index.collect(&scopes, &mut result.selectors, unhide);
             }
         }
         result
@@ -145,6 +156,7 @@ pub(crate) struct Index {
     ads: Rules,
     trackers: Rules,
     counts: CosmeticCounts,
+    generic: sheet::Generic,
 }
 
 #[derive(Default)]
@@ -157,9 +169,13 @@ struct Rule {
 }
 
 impl Rules {
-    fn collect(&self, scopes: &HashSet<String>, output: &mut BTreeSet<String>) {
+    fn collect<'a>(
+        &'a self,
+        scopes: &HashSet<String>,
+        output: &mut BTreeSet<String>,
+        exceptions: &mut HashSet<&'a str>,
+    ) {
         let mut hide = HashSet::new();
-        let mut exceptions = HashSet::new();
         for rule in scopes.iter().filter_map(|key| self.0.get(key)).flatten() {
             // A negated domain excludes only this rule. An explicit unhide
             // instead cancels every matching hide in this category.
@@ -167,12 +183,12 @@ impl Rules {
                 continue;
             }
             if rule.unhide {
-                exceptions.insert(&rule.selector);
+                exceptions.insert(rule.selector.as_str());
             } else {
-                hide.insert(&rule.selector);
+                hide.insert(rule.selector.as_str());
             }
         }
-        output.extend(hide.difference(&exceptions).map(|s| (*s).clone()));
+        output.extend(hide.difference(exceptions).map(|s| (*s).to_owned()));
     }
 }
 
@@ -216,6 +232,7 @@ impl Index {
                 continue;
             }
             if scope.is_empty() && marker.is_empty() {
+                self.generic.add(category, selector);
                 counts.deferred += 1;
                 continue;
             }

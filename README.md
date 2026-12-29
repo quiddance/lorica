@@ -59,7 +59,7 @@ Enable the optional `cosmetic` feature to ask the same snapshot which elements t
 use lorica::Categories;
 use lorica::cosmetic::{Document, Frame};
 
-let result = rules.hiding(Document {
+let css = rules.stylesheet(Document {
     url: "https://news.example/article",
     frame: Frame::TopLevel,
     enabled: Categories::ALL,
@@ -69,7 +69,7 @@ let result = rules.hiding(Document {
 
 Pass the effective categories for the top-level site, including any exceptions. For a child document, use `Frame::SameOriginChild` only after the browser confirms its origin matches the top-level document. Supply the top-level URL for a second check. Use `Frame::Excluded` for cross-origin, opaque, sandboxed unique-origin or protected contexts.
 
-The browser owns a separate automatic stylesheet. Use each returned selector with a fixed `display: none !important` declaration through the browser's stylesheet API. Replace the layer when the document, policy or revision changes. An empty result clears it. Keep manual choices separate. See [supported syntax and counts](LISTS.md#site-specific-hiding).
+The browser owns a separate automatic stylesheet. Apply the returned CSS through the browser’s native stylesheet API. The browser matches newly inserted elements and class or ID changes. Use `rules.hiding` for site-specific selectors alone. Replace the layer when the document, policy or revision changes. An empty result clears it. Keep manual choices separate. See [supported syntax and counts](LISTS.md#site-specific-hiding).
 
 ## Update lists
 

@@ -142,6 +142,7 @@ enum View {
     Level,
     Lists,
     Requests,
+    Controls,
     Repair,
 }
 
@@ -170,7 +171,14 @@ fn link(
         if suffix.is_empty() {
             title.into()
         } else {
-            format!("{title}, {suffix}")
+            let state = if summary.ends_with('⌄') {
+                ", collapsed"
+            } else if summary.ends_with('⌃') {
+                ", expanded"
+            } else {
+                ""
+            };
+            format!("{title}, {suffix}{state}")
         }
     });
     button.style(
@@ -399,7 +407,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                 let open = expanded.clone();
                 let caption = expanded.clone();
                 let s = state.clone();
-                link(
+                let controls = link(
                     ui,
                     "Site controls",
                     move || open.update(|v| *v = !*v),
@@ -422,19 +430,28 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         format!("{status}  {}", if caption.get() { "⌃" } else { "⌄" })
                     },
                 );
+                if overview.returning.get() == View::Controls {
+                    controls.request_focus();
+                }
                 options(ui, expanded.clone(), state.clone());
                 let cap = state.clone();
                 let nav = overview.clone();
                 let local = state.clone();
                 ui.row(style! {align:Align::Center,gap:8}, |ui| {
                     ui.show_when(
-                        move || cap.get().page().can_repair,
-                        move |ui| {
-                            if local.get().page().repair.is_some() {
-                                nav.row(ui, View::Repair, "Site not working?", String::new);
-                            } else {
-                                action(ui, "Site not working?", Action::Repair);
-                            }
+                        move || {
+                            let m = cap.get();
+                            m.page().can_repair && m.page().repair.is_some()
+                        },
+                        move |ui| nav.row(ui, View::Repair, "Site not working?", String::new),
+                    );
+                    ui.show_when(
+                        move || {
+                            let m = local.get();
+                            m.page().can_repair && m.page().repair.is_none()
+                        },
+                        |ui| {
+                            action(ui, "Site not working?", Action::Repair);
                         },
                     );
                     action(ui, "Privacy settings", Action::Privacy)
@@ -513,6 +530,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
         });
     });
     let return_view = nav.view.clone();
+    let returning = nav.returning.clone();
     nav.detail(ui, View::Repair, "Site not working?", move |ui| {
         let s = model.clone();
         note(ui, move || format!("{} · This tab only", s.get().page().host));
@@ -547,7 +565,9 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
         });
         let open = open_settings.clone();
         let back = return_view.clone();
+        let focus = returning.clone();
         ui.button("Change site settings", move || {
+            focus.set(View::Controls);
             open.set(true);
             back.set(View::Overview);
         })
@@ -567,6 +587,32 @@ fn valid_counts(ads: u64, trackers: u64, unique: u64) -> bool {
     unique >= ads.max(trackers) && unique <= ads.saturating_add(trackers)
 }
 
+fn valid_site(p: &Site) -> bool {
+    if !valid_host(&p.host) || p.destinations.len() > 12 {
+        return false;
+    }
+    let (mut ads, mut trackers, mut unique) =
+        (p.blocked_ads, p.blocked_trackers, p.blocked_requests);
+    for (index, d) in p.destinations.iter().enumerate() {
+        if !valid_host(&d.host)
+            || d.requests == 0
+            || !valid_counts(d.ads, d.trackers, d.requests)
+            || p.destinations[..index]
+                .iter()
+                .any(|other| other.host.eq_ignore_ascii_case(&d.host))
+            || d.ads > ads
+            || d.trackers > trackers
+            || unique.is_some_and(|n| d.requests > n)
+        {
+            return false;
+        }
+        ads -= d.ads;
+        trackers -= d.trackers;
+        unique = unique.map(|n| n - d.requests);
+    }
+    unique.is_none_or(|n| valid_counts(ads, trackers, n))
+}
+
 fn surface(site: bool) -> Ui {
     let mut ui = Ui::new(
         "Site protection",
@@ -583,6 +629,7 @@ fn surface(site: bool) -> Ui {
     let model = Rc::new(std::cell::OnceCell::<Model>::new());
     let current = model.clone();
     let received = ready.clone();
+    let active = nav.view.clone();
     ui.on_snapshot(move |bytes| {
         let next: Snapshot =
             serde_json::from_slice(bytes).map_err(|_| "Invalid protection snapshot".to_string())?;
@@ -594,17 +641,7 @@ fn surface(site: bool) -> Ui {
                 .as_ref()
                 .is_some_and(|l| l.summary.contains('\0') || l.details.contains('\0'))
             || next.site.is_some() != site
-            || next.site.as_ref().is_some_and(|p| {
-                !valid_host(&p.host)
-                    || p.destinations.len() > 12
-                    || p.destinations.iter().any(|d| {
-                        !valid_host(&d.host)
-                            || d.requests == 0
-                            || !valid_counts(d.ads, d.trackers, d.requests)
-                    })
-                    || p.blocked_requests
-                        .is_some_and(|n| !valid_counts(p.blocked_ads, p.blocked_trackers, n))
-            })
+            || next.site.as_ref().is_some_and(|p| !valid_site(p))
         {
             return Err("Wrong surface or invalid page summary".into());
         }
@@ -612,6 +649,14 @@ fn surface(site: bool) -> Ui {
             if existing.get().site.as_ref().map(|p| &p.host) != next.site.as_ref().map(|p| &p.host)
             {
                 return Err("Remount for a new document".into());
+            }
+            if active.get() == View::Repair
+                && !next
+                    .site
+                    .as_ref()
+                    .is_some_and(|p| p.can_repair && p.repair.is_some())
+            {
+                active.set(View::Overview);
             }
             existing.set(Rc::new(next));
         } else {

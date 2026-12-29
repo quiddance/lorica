@@ -248,10 +248,18 @@ fn reject_invalid_text_before_mount_and_before_replacing_state() {
     assert_eq!(update(&mut ui, &bad), 0);
     assert!(contains(&ui, "2 active"));
     assert_eq!(event(&mut ui, "Filter lists", None), 1);
+    assert!(!contains(&ui, "Packaged lists"));
+    assert_eq!(event(&mut ui, "List details", None), 1);
     assert!(contains(&ui, "Packaged lists"));
     assert_eq!(event(&mut ui, "Update now", None), 1);
     assert_eq!(intents(&mut ui), [Action::Update]);
+    state.lists.as_mut().unwrap().details = "Revision 42".into();
     state.lists.as_mut().unwrap().can_update = false;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Revision 42"));
+    assert_eq!(event(&mut ui, "List details", None), 1);
+    assert!(!contains(&ui, "Revision 42"));
+    assert!(intents(&mut ui).is_empty());
     assert_eq!(update(&mut ui, &state), 1);
     assert_eq!(event(&mut ui, "Update now", None), 0);
 }

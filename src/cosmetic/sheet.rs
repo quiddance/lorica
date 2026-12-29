@@ -213,7 +213,10 @@ impl crate::packs::Selection<'_> {
             if matches!(document.frame, super::Frame::TopLevel)
                 && NOTICE_PRIORITY.iter().any(|name| eligible(name))
             {
-                output.limit = output.limit.saturating_sub(8192).max(output.css.len());
+                output.limit = output
+                    .limit
+                    .saturating_sub(super::repairs::MAX_BYTES)
+                    .max(output.css.len());
             }
             cookie.cosmetic.generic.append(
                 &mut output,

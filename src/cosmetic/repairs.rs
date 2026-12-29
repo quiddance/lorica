@@ -8,8 +8,39 @@ pub(super) const SCROLL_V1: &str = "cookie-scroll-v1";
 // the site's locks for another dialog. These selectors follow DOM changes
 // automatically, including removal, dismissal and late attachment.
 const ACTIVE: &str = r#":not(dialog:not([open]),[hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],:is([hidden],[inert],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i],dialog:not([open])) *)"#;
-const LOCK: &str = r#":is([style*="overflow:hidden" i],[style*="overflow:clip" i],[style*="overflow: hidden" i],[style*="overflow: clip" i],[style*="overflow-y:hidden" i],[style*="overflow-y:clip" i],[style*="overflow-y: hidden" i],[style*="overflow-y: clip" i],.ot-overflow-hidden,.no-scroll,.noscroll,.noScroll,.scroll-lock,.scroll-locked,.disable-scroll,.modal-open,.cookie-modal-open,.didomi-popup-open)"#;
-const FIXED: &str = r#":is([style*="position:fixed" i],[style*="position: fixed" i])"#;
+pub(super) const MAX_BYTES: usize = 16 * 1024;
+
+// CSS attribute matching cannot parse arbitrary declarations. Accept only
+// reviewed single-value forms, with property and value boundaries. Avoid
+// inferring a vertical lock from text-overflow or overflow: hidden scroll.
+fn inline(properties: &[&str], values: &[&str]) -> String {
+    let mut selectors = Vec::new();
+    for name in properties {
+        for value in values {
+            for space in ["", " "] {
+                let pair = format!("{name}:{space}{value}");
+                for (prefix, contains, ends) in
+                    [("", "^=", "="), (";", "*=", "$="), ("; ", "*=", "$=")]
+                {
+                    selectors.push(format!(r#"[style{ends}"{prefix}{pair}" i]"#));
+                    for end in [";", "!", " !"] {
+                        selectors.push(format!(r#"[style{contains}"{prefix}{pair}{end}" i]"#));
+                    }
+                }
+            }
+        }
+    }
+    selectors.join(",")
+}
+
+static LOCK: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        ":is({},.ot-overflow-hidden,.no-scroll,.noscroll,.noScroll,.scroll-lock,.scroll-locked,.disable-scroll,.modal-open,.cookie-modal-open,.didomi-popup-open)",
+        inline(&["overflow", "overflow-y"], &["hidden", "clip"])
+    )
+});
+static FIXED: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!(":is({})", inline(&["position"], &["fixed"])));
 
 // Each entry is a literal from the built-in catalog, never remote text.
 // The caller intersects it with eligible, actually emitted cookie rules.
@@ -37,7 +68,9 @@ pub(super) fn replacement(
     // Only vertical overflow is repaired. Never rewrite inline styles or
     // affect horizontal scrolling, focus, consent state or nested scrollers.
     Some(format!(
-        "/*{SCROLL_V1}*/\n{scope}{LOCK},{scope} > body{LOCK}{{overflow-y:auto!important}}\n{scope} > body{FIXED}{{position:static!important;overflow-y:visible!important}}\n"
+        "/*{SCROLL_V1}*/\n:is({scope},{scope} > body){lock}{{overflow-y:auto!important}}\n{scope} > body{fixed}{{position:static!important;overflow-y:visible!important}}\n",
+        lock = LOCK.as_str(),
+        fixed = FIXED.as_str()
     ))
 }
 
@@ -60,5 +93,5 @@ fn replacement_requires_known_id_type_scope_and_permission() {
         assert!(replacement(id, kind, frame, |_| granted).is_none());
     }
     let sheet = replacement(SCROLL_V1, "stylesheet", Frame::TopLevel, |_| true).unwrap();
-    assert!(sheet.len() < 8192 && !sheet.contains("url(") && !sheet.contains("@import"));
+    assert!(sheet.len() < MAX_BYTES && !sheet.contains("url(") && !sheet.contains("@import"));
 }

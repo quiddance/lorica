@@ -125,6 +125,14 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
         blocked_trackers: 4,
         blocked_requests: Some(5),
         can_repair: false,
+        repair: None,
+        hidden_elements: Some(12),
+        destinations: vec![lorica_ui::Destination {
+            host: "ad.example".into(),
+            ads: 2,
+            trackers: 1,
+            requests: 2,
+        }],
     });
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "5  ›"));
@@ -139,9 +147,43 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     assert_eq!(event(&mut ui, "Allow ads", Some(true)), 1);
     assert_eq!(intents(&mut ui), [Action::AllowAds(true)]);
     assert_eq!(event(&mut ui, "Blocked requests", None), 1);
-    assert!(contains(&ui, "Trackers  4"));
+    assert_eq!(intents(&mut ui), [Action::Inspect(true)]);
+    assert!(contains(&ui, "1 request matched both"));
+    assert!(contains(&ui, "12"));
+    assert!(contains(&ui, "ad.example · Ads and trackers · 2"));
+    assert!(contains(&ui, "Other destinations · 3"));
+    let mut bad = state.clone();
+    bad.site.as_mut().unwrap().destinations[0].host = "ad.example/t?key".into();
+    assert_eq!(update(&mut ui, &bad), 0);
     assert_eq!(event(&mut ui, "Back", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Inspect(false)]);
     assert!(contains(&ui, "Allow ads"));
+    let page = state.site.as_mut().unwrap();
+    page.can_repair = true;
+    page.repair = Some(lorica_ui::Repair {
+        can_reload: false,
+        can_reveal: true,
+        revealed: false,
+        ads_paused: false,
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Site not working?", None), 1);
+    assert!(intents(&mut ui).is_empty());
+    assert_eq!(event(&mut ui, "Allow ads for one reload", None), 0);
+    assert_eq!(event(&mut ui, "Show hidden elements", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Reveal(true)]);
+    let repair = state.site.as_mut().unwrap().repair.as_mut().unwrap();
+    repair.revealed = true;
+    repair.can_reload = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Restore element hiding", None), 1);
+    assert_eq!(event(&mut ui, "Allow ads for one reload", None), 1);
+    assert_eq!(
+        intents(&mut ui),
+        [Action::Reveal(false), Action::ReloadOnce]
+    );
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(intents(&mut ui).is_empty());
     state.site.as_mut().unwrap().blocked_requests = Some(7);
     assert_eq!(update(&mut ui, &state), 0);
     state.site.as_mut().unwrap().blocked_requests = None;

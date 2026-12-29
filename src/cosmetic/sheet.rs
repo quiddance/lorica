@@ -1,6 +1,6 @@
 //! The browser's native selector index handles insertion, removal and attribute
 //! changes. No DOM snapshots, mutation queue or cross-process element tokens.
-use super::{Categories, Category, Document, Hiding, Snapshot};
+use super::{Categories, Category, Document, Snapshot};
 use std::collections::{BTreeMap, HashSet};
 
 const DECLARATION: &str = "{display:none!important}\n";
@@ -58,8 +58,13 @@ impl Generic {
         }
     }
 
-    fn append(&self, output: &mut String, site: &Hiding, exceptions: Exceptions<'_>) {
-        let allowed = site.generic_allowed;
+    fn append(
+        &self,
+        output: &mut String,
+        allowed: Categories,
+        emitted: &HashSet<&str>,
+        exceptions: Exceptions<'_>,
+    ) {
         if !allowed.blocked() {
             return;
         }
@@ -70,7 +75,7 @@ impl Generic {
             let trackers = allowed.trackers
                 && sources.trackers
                 && !exceptions.trackers.contains(name.as_str());
-            if (!ads && !trackers) || site.selectors.contains(name) {
+            if (!ads && !trackers) || emitted.contains(name.as_str()) {
                 continue;
             }
             if group != 0 {
@@ -97,16 +102,18 @@ impl Snapshot {
         let mut exceptions = Exceptions::default();
         let result = self.resolve(document, &mut exceptions);
         let mut output = String::new();
+        let mut emitted = HashSet::new();
         for name in &result.selectors {
             if output.len() + name.len() + DECLARATION.len() > MAX_SITE_BYTES {
                 break;
             }
+            emitted.insert(name.as_str());
             output.push_str(name);
             output.push_str(DECLARATION);
         }
         self.cosmetic
             .generic
-            .append(&mut output, &result, exceptions);
+            .append(&mut output, result.generic_allowed, &emitted, exceptions);
         output
     }
 }

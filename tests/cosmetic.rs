@@ -388,3 +388,15 @@ fn byte_limits_never_split_a_selector_or_a_declaration() {
             .all(|line| line.ends_with("{display:none!important}"))
     );
 }
+
+#[test]
+fn site_overflow_does_not_suppress_an_eligible_generic_rule() {
+    let mut list = "||ads.example^\n##.zzz\nnews.example##.zzz\n".to_owned();
+    for i in 0..1000 {
+        list.push_str(&format!("news.example##.ad_{i}{}\n", "a".repeat(80)));
+    }
+    let css = Snapshot::bundled([(ADS, list.as_str())])
+        .unwrap()
+        .stylesheet(PAGE);
+    assert_eq!(css.matches(".zzz{display:none!important}").count(), 1);
+}

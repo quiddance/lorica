@@ -58,17 +58,18 @@ impl Generic {
         }
     }
 
-    fn append(
-        &self,
+    fn append<'a>(
+        &'a self,
         output: &mut String,
         allowed: Categories,
-        emitted: &HashSet<&str>,
-        exceptions: Exceptions<'_>,
+        emitted: &mut HashSet<&'a str>,
+        exceptions: &Exceptions<'_>,
+        remember: bool,
     ) {
         if !allowed.blocked() {
             return;
         }
-        output.reserve(self.bytes);
+        let limit = MAX_SITE_BYTES + MAX_GENERIC_BYTES;
         let mut group = 0;
         for (name, sources) in &self.selectors {
             let ads = allowed.ads && sources.ads && !exceptions.ads.contains(name.as_str());
@@ -78,8 +79,14 @@ impl Generic {
             if (!ads && !trackers) || emitted.contains(name.as_str()) {
                 continue;
             }
+            if output.len() + name.len() + 1 + DECLARATION.len() > limit {
+                break;
+            }
             if group != 0 {
                 output.push(',');
+            }
+            if remember {
+                emitted.insert(name.as_str());
             }
             output.push_str(name);
             group += 1;
@@ -99,8 +106,34 @@ impl Snapshot {
     /// removes the previous automatic layer. Use a native CSS API, never HTML.
     /// The maximum UTF-8 length is 320 KiB including both layers.
     pub fn stylesheet(&self, document: Document<'_>) -> String {
+        crate::packs::Supplements::default().stylesheet(self, document)
+    }
+}
+
+impl crate::packs::Supplements<'_> {
+    /// Apply the same frame and automatic hiding constraints to all layers.
+    /// Cookie rules do not inherit ad-list exceptions or the global ads switch.
+    pub fn stylesheet(self, base: &Snapshot, document: Document<'_>) -> String {
+        let regions: Vec<_> = [self.germany, self.italy].into_iter().flatten().collect();
         let mut exceptions = Exceptions::default();
-        let result = self.resolve(document, &mut exceptions);
+        let mut result = base.resolve(document, &mut exceptions, &regions);
+        let mut cookie_exceptions = Exceptions::default();
+        let mut cookie_allowed = Categories::default();
+        if let Some(cookie) = self.cookie {
+            let extra = cookie.resolve(
+                Document {
+                    enabled: Categories {
+                        ads: true,
+                        trackers: false,
+                    },
+                    ..document
+                },
+                &mut cookie_exceptions,
+                &[],
+            );
+            result.selectors.extend(extra.selectors);
+            cookie_allowed = extra.generic_allowed;
+        }
         let mut output = String::new();
         let mut emitted = HashSet::new();
         for name in &result.selectors {
@@ -111,9 +144,25 @@ impl Snapshot {
             output.push_str(name);
             output.push_str(DECLARATION);
         }
-        self.cosmetic
-            .generic
-            .append(&mut output, result.generic_allowed, &emitted, exceptions);
+        let remember = !regions.is_empty() || self.cookie.is_some();
+        for snapshot in std::iter::once(base).chain(regions) {
+            snapshot.cosmetic.generic.append(
+                &mut output,
+                result.generic_allowed,
+                &mut emitted,
+                &exceptions,
+                remember,
+            );
+        }
+        if let Some(cookie) = self.cookie {
+            cookie.cosmetic.generic.append(
+                &mut output,
+                cookie_allowed,
+                &mut emitted,
+                &cookie_exceptions,
+                false,
+            );
+        }
         output
     }
 }

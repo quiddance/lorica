@@ -32,6 +32,7 @@ fn snapshot() -> Snapshot {
         trackers: true,
         hiding: None,
         lists: None,
+        packs: None,
         exception_count: 2,
         site: None,
         error: None,
@@ -253,4 +254,45 @@ fn reject_invalid_text_before_mount_and_before_replacing_state() {
     state.lists.as_mut().unwrap().can_update = false;
     assert_eq!(update(&mut ui, &state), 1);
     assert_eq!(event(&mut ui, "Update now", None), 0);
+}
+
+#[test]
+fn packs_are_optional_and_share_one_confirmed_cookie_setting() {
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut s = snapshot();
+    assert_eq!(update(&mut ui, &s), 1);
+    event(&mut ui, "Filter lists", None);
+    assert!(!contains(&ui, "EasyList Italy"));
+    s.packs = Some(lorica_ui::Packs {
+        suggested: Some(lorica_ui::Region::Germany),
+        ..Default::default()
+    });
+    assert_eq!(update(&mut ui, &s), 1);
+    assert!(contains(&ui, "Suggested for your language"));
+    assert!(intents(&mut ui).is_empty());
+    event(&mut ui, "EasyList Germany", Some(true));
+    event(&mut ui, "EasyList Italy", Some(true));
+    event(&mut ui, "Block cookie banners", Some(true));
+    assert_eq!(
+        intents(&mut ui),
+        [
+            Action::Germany(true),
+            Action::Italy(true),
+            Action::Cookie(true)
+        ]
+    );
+    s.packs.as_mut().unwrap().cookie = true;
+    s.ads = false;
+    s.trackers = false;
+    update(&mut ui, &s);
+    assert!(contains(&ui, "paused"));
+    event(&mut ui, "Back", None);
+    assert!(contains(&ui, "Custom"));
+    event(&mut ui, "Protection level", None);
+    assert!(contains(&ui, "without accepting"));
+    event(&mut ui, "Block cookie banners", Some(false));
+    assert_eq!(intents(&mut ui), [Action::Cookie(false)]);
+    s.packs = None;
+    update(&mut ui, &s);
+    assert!(!contains(&ui, "Block cookie banners"));
 }

@@ -42,3 +42,31 @@ class Channel(unittest.TestCase):
         with self.assertRaises(OSError):
             publish.promote()
         self.assertFalse(any(publish.REPO + "/git/refs" in c.args for c in run.call_args_list))
+
+    def test_pack_receipts_and_italian_manifest(self):
+        meta = {"sha": "a"*40, "commit": {"tree": {"sha": "b"*40}}}
+        tree = {"sha": "b"*40, "truncated": False, "tree": [
+            {"path": f"easylistitaly/easylistitaly_{section}.txt", "size": 11800, "type": "blob"}
+            for section in publish.ITALY_SECTIONS]}
+        with patch.object(publish, "upstream", side_effect=[
+                json.dumps(meta), json.dumps(tree), *([b"x"*11800]*14)]):
+            source = publish.italy()
+        self.assertEqual(publish.validate_pack("easylist-italy", source, False)["commit"], "a"*40)
+        for bad in [source[:-50000], source.replace(b"Licenza", b"Changed"), source.replace(b"Italy", b"Other")]:
+            with self.assertRaises(ValueError):
+                publish.validate_pack("easylist-italy", bad, True)
+        with patch.object(publish, "upstream", side_effect=[json.dumps(meta), json.dumps(tree), b"short"]):
+            with self.assertRaises(ValueError):
+                publish.italy()
+
+    def test_cookie_checksum_and_age(self):
+        import hashlib
+        import base64
+        body = ("[Adblock Plus 2.0]\n! Title: Easylist Cookie List\n! Last modified: 2000-01-01 00:00 UTC\n"
+                "! License: http://creativecommons.org/licenses/by/3.0/\n" + "x"*910000 + "\n! International\n")
+        checksum = base64.b64encode(hashlib.md5(body.encode(), usedforsecurity=False).digest()).decode().rstrip("=")
+        data = body.replace("\n", f"\n! Checksum: {checksum}\n", 1).encode()
+        publish.validate_pack("easylist-cookie", data, True)
+        for bad, correction in [(data, False), (data[:-8], True), (data.replace(b"xx", b"xy", 1), True)]:
+            with self.assertRaises(ValueError):
+                publish.validate_pack("easylist-cookie", bad, correction)

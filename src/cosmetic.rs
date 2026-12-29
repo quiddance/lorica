@@ -48,13 +48,14 @@ impl Snapshot {
     /// Recompute on policy, URL, frame or snapshot changes. An empty result clears
     /// the automatic hiding layer, without affecting any manual styles.
     pub fn hiding(&self, document: Document<'_>) -> Hiding {
-        self.resolve(document, &mut sheet::Exceptions::default())
+        self.resolve(document, &mut sheet::Exceptions::default(), &[])
     }
 
     fn resolve<'a>(
         &'a self,
         document: Document<'_>,
         exceptions: &mut sheet::Exceptions<'a>,
+        regions: &[&'a Snapshot],
     ) -> Hiding {
         let mut result = Hiding::default();
         if !document.auto_hide || !document.enabled.blocked() {
@@ -70,27 +71,32 @@ impl Snapshot {
             _ => return result,
         }
         let scopes = document_scopes(&url);
-        for (enabled, engine, index, allowed, unhide) in [
-            (
-                document.enabled.ads,
-                &self.ads,
-                &self.cosmetic.ads,
-                &mut result.generic_allowed.ads,
-                &mut exceptions.ads,
-            ),
-            (
-                document.enabled.trackers,
-                &self.trackers,
-                &self.cosmetic.trackers,
-                &mut result.generic_allowed.trackers,
-                &mut exceptions.trackers,
-            ),
-        ] {
-            if enabled {
-                let rules = engine.url_cosmetic_resources(url.as_str());
-                *allowed = !rules.generichide;
-                index.collect(&scopes, &mut result.selectors, unhide);
+        if document.enabled.ads {
+            result.generic_allowed.ads = true;
+            for snapshot in std::iter::once(self).chain(regions.iter().copied()) {
+                result.generic_allowed.ads &= !snapshot
+                    .ads
+                    .url_cosmetic_resources(url.as_str())
+                    .generichide;
+                snapshot
+                    .cosmetic
+                    .ads
+                    .collect(&scopes, &mut result.selectors, &mut exceptions.ads);
             }
+            result
+                .selectors
+                .retain(|name| !exceptions.ads.contains(name.as_str()));
+        }
+        if document.enabled.trackers {
+            result.generic_allowed.trackers = !self
+                .trackers
+                .url_cosmetic_resources(url.as_str())
+                .generichide;
+            self.cosmetic.trackers.collect(
+                &scopes,
+                &mut result.selectors,
+                &mut exceptions.trackers,
+            );
         }
         result
     }

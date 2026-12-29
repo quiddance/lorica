@@ -27,6 +27,10 @@ pub struct Snapshot {
 pub enum Region {
     Germany,
     Italy,
+    China,
+    Dutch,
+    Portuguese,
+    Spanish,
 }
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Deserialize, Serialize)]
@@ -35,6 +39,11 @@ pub struct Packs {
     pub italy: bool,
     pub cookie: bool,
     pub suggested: Option<Region>,
+    /// Missing capabilities are omitted by older hosts.
+    pub china: Option<bool>,
+    pub dutch: Option<bool>,
+    pub portuguese: Option<bool>,
+    pub spanish: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -91,6 +100,11 @@ pub enum Action {
     Hiding(bool),
     Germany(bool),
     Italy(bool),
+    China(bool),
+    Dutch(bool),
+    Portuguese(bool),
+    Spanish(bool),
+
     Cookie(bool),
     Standard,
     Update,
@@ -131,9 +145,9 @@ fn switch(
     ui: &mut Ui,
     title: &'static str,
     model: &Model,
-    read: fn(&Snapshot) -> bool,
-    enabled: fn(&Snapshot) -> bool,
-    intent: fn(bool) -> Action,
+    read: impl Fn(&Snapshot) -> bool + Copy + 'static,
+    enabled: impl Fn(&Snapshot) -> bool + Copy + 'static,
+    intent: impl Fn(bool) -> Action + Copy + 'static,
 ) {
     let confirmed = model.clone();
     let active = model.clone();
@@ -282,6 +296,128 @@ fn separator(ui: &mut Ui) {
     ui.column(style! {height:1,background:0x88888840}, |_| {});
 }
 
+impl Region {
+    const ALL: [Self; 6] = [
+        Self::China,
+        Self::Dutch,
+        Self::Germany,
+        Self::Italy,
+        Self::Portuguese,
+        Self::Spanish,
+    ];
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Germany => "EasyList Germany",
+            Self::Italy => "EasyList Italy",
+            Self::China => "EasyList China",
+            Self::Dutch => "EasyList Dutch",
+            Self::Portuguese => "EasyList Portuguese",
+            Self::Spanish => "EasyList Spanish",
+        }
+    }
+
+    fn selected(self, state: &Snapshot) -> Option<bool> {
+        let p = state.packs?;
+        match self {
+            Self::Germany => Some(p.germany),
+            Self::Italy => Some(p.italy),
+            Self::China => p.china,
+            Self::Dutch => p.dutch,
+            Self::Portuguese => p.portuguese,
+            Self::Spanish => p.spanish,
+        }
+    }
+
+    fn change(self, value: bool) -> Action {
+        match self {
+            Self::Germany => Action::Germany(value),
+            Self::Italy => Action::Italy(value),
+            Self::China => Action::China(value),
+            Self::Dutch => Action::Dutch(value),
+            Self::Portuguese => Action::Portuguese(value),
+            Self::Spanish => Action::Spanish(value),
+        }
+    }
+}
+
+fn regional_lists(ui: &mut Ui, model: &Model) {
+    let expanded = signal(false);
+    let toggle = expanded.clone();
+    let caption = expanded.clone();
+    let status = model.clone();
+    link(
+        ui,
+        "Regional lists",
+        move || toggle.set(!toggle.get()),
+        move || {
+            let s = status.get();
+            let count = Region::ALL
+                .iter()
+                .filter(|r| r.selected(&s) == Some(true))
+                .count();
+            let summary = if !s.ads && count > 0 {
+                format!("{count} paused")
+            } else {
+                format!("{count} selected")
+            };
+            format!("{summary}  {}", if caption.get() { "⌃" } else { "⌄" })
+        },
+    );
+    let state = model.clone();
+    ui.show_when(
+        move || expanded.get(),
+        move |ui| {
+            ui.column(style! {gap:0}, |ui| {
+                for region in Region::ALL {
+                    let show = state.clone();
+                    let row = state.clone();
+                    ui.show_when(
+                        move || region.selected(&show.get()).is_some(),
+                        move |ui| {
+                            ui.column(style! {gap:6,padding_y:6}, |ui| {
+                                switch(
+                                    ui,
+                                    region.title(),
+                                    &row,
+                                    move |s| region.selected(s) == Some(true),
+                                    move |s| region.selected(s).is_some(),
+                                    move |value| region.change(value),
+                                );
+                            });
+                        },
+                    );
+                }
+                let show = state.clone();
+                let hint = state.clone();
+                ui.show_when(
+                    move || {
+                        let s = show.get();
+                        !s.ads
+                            || s.packs
+                                .and_then(|p| p.suggested)
+                                .is_some_and(|r| r.selected(&s) == Some(false))
+                    },
+                    move |ui| {
+                        let source = hint.clone();
+                        note(ui, move || {
+                            let s = source.get();
+                            if !s.ads {
+                                return "Regional lists are paused while Block ads is off.".into();
+                            }
+                            s.packs
+                                .and_then(|p| p.suggested)
+                                .map_or_else(String::new, |r| {
+                                    format!("Suggested for your language: {}.", r.title())
+                                })
+                        });
+                    },
+                );
+            });
+        },
+    );
+}
+
 fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
     let cap = model.clone();
     let state = model.clone();
@@ -293,53 +429,8 @@ fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
             ui.column(style! {gap:9}, |ui| {
                 separator(ui);
                 if regions {
-                    switch(
-                        ui,
-                        "EasyList Germany",
-                        &state,
-                        |s| s.packs.is_some_and(|p| p.germany),
-                        |s| s.packs.is_some(),
-                        Action::Germany,
-                    );
+                    ui.column(style! {gap:0}, |ui| regional_lists(ui, &state));
                     separator(ui);
-                    switch(
-                        ui,
-                        "EasyList Italy",
-                        &state,
-                        |s| s.packs.is_some_and(|p| p.italy),
-                        |s| s.packs.is_some(),
-                        Action::Italy,
-                    );
-                    ui.column(style! {gap:0}, |ui| {
-                        let s = state.clone();
-                        let hint = state.clone();
-                        ui.show_when(
-                            move || {
-                                let v = s.get();
-                                !v.ads || v.packs.is_some_and(|p| p.suggested.is_some())
-                            },
-                            move |ui| {
-                                let s = hint.clone();
-                                note(ui, move || {
-                                    let value = s.get();
-                                    if !value.ads {
-                                        return "Regional lists are paused while Block ads is off."
-                                            .into();
-                                    }
-                                    match value.packs.and_then(|p| p.suggested) {
-                                        Some(Region::Germany) => {
-                                            "Suggested for your language: EasyList Germany.".into()
-                                        }
-                                        Some(Region::Italy) => {
-                                            "Suggested for your language: EasyList Italy.".into()
-                                        }
-                                        None => String::new(),
-                                    }
-                                });
-                            },
-                        );
-                        separator(ui);
-                    });
                 }
                 ui.column(style! {gap:2}, |ui| {
                     switch(

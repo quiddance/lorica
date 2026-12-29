@@ -140,3 +140,76 @@ fn selected_lists_share_one_generic_budget() {
         assert!(css.contains(".a") && css.contains(".b"));
     }
 }
+
+#[test]
+fn more_regions_share_exceptions_without_enabling_other_categories() {
+    use lorica::packs::Selection;
+    let base = rules("||base.test^");
+    for (locale, pack) in [
+        ("zh-Hant", Pack::China),
+        ("NL_be", Pack::Dutch),
+        ("pt-BR", Pack::Portuguese),
+        ("es-MX", Pack::Spanish),
+    ] {
+        assert_eq!(Pack::suggested(locale), Some(pack));
+    }
+    let allow = rules("@@||base.test^\n||added.test^");
+    let mut selected = Selection::default();
+    for i in 0..6 {
+        selected.regions[i] = Some(&allow);
+        let check = |host: &str, on| {
+            selected.check(
+                &base,
+                &format!("https://{host}.test/x"),
+                "https://news.test/",
+                "script",
+                "GET",
+                Categories {
+                    ads: on,
+                    trackers: true,
+                },
+            )
+        };
+        assert!(check("added", true).categories.ads);
+        assert!(!check("base", true).categories.blocked());
+        assert!(!check("added", false).categories.blocked());
+        selected.regions[i] = None;
+    }
+}
+
+#[cfg(feature = "cosmetic")]
+#[test]
+fn repair_is_attached_only_to_effective_cookie_hides() {
+    use lorica::cosmetic::{Document, Frame};
+    let base = rules("||base.test^\n###cookie-banner");
+    let cookie = rules(
+        "||notice.test^\n###onetrust-banner-sdk\nnews.test#@##onetrust-banner-sdk\n##.unrelated",
+    );
+    let selected = Supplements {
+        cookie: Some(&cookie),
+        ..Default::default()
+    };
+    let mut doc = Document {
+        url: "https://shop.test/",
+        frame: Frame::TopLevel,
+        enabled: Categories::ALL,
+        auto_hide: true,
+    };
+    let css = selected.stylesheet(&base, doc);
+    let (_, repair) = css.split_once("/*cookie-scroll-v1*/").unwrap();
+    assert!(
+        repair.contains("#onetrust-banner-sdk")
+            && !repair.contains("#cookie-banner")
+            && !repair.contains(".unrelated")
+    );
+    assert!(!base.stylesheet(doc).contains("overflow"));
+    doc.url = "https://news.test/";
+    assert!(!selected.stylesheet(&base, doc).contains("overflow"));
+    doc.url = "https://shop.test/";
+    doc.frame = Frame::SameOriginChild {
+        top_level_url: doc.url,
+    };
+    assert!(!selected.stylesheet(&base, doc).contains("overflow"));
+    doc.auto_hide = false;
+    assert!(selected.stylesheet(&base, doc).is_empty());
+}

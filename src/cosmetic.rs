@@ -1,4 +1,5 @@
 //! Optional, document-scoped element hiding. The browser owns styles and document lifetimes.
+mod repairs;
 mod sheet;
 use crate::{Categories, Category, Snapshot};
 use adblock::lists::{ParseOptions, ParsedLine, RuleTypes, parse_filter};

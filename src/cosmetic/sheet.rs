@@ -45,7 +45,7 @@ struct Output<'a> {
     remaining: usize,
 }
 
-const NOTICE_PRIORITY: &[&str] = &[
+pub(super) const NOTICE_PRIORITY: &[&str] = &[
     "#onetrust-banner-sdk",
     "#cookie-banner",
     "#cookieBanner",
@@ -144,9 +144,16 @@ impl crate::packs::Supplements<'_> {
     /// Apply the same frame and automatic hiding constraints to all layers.
     /// Cookie rules do not inherit ad-list exceptions or the global ads switch.
     pub fn stylesheet(self, base: &Snapshot, document: Document<'_>) -> String {
-        let regions: Vec<_> = [self.germany, self.italy].into_iter().flatten().collect();
+        crate::packs::Selection::from(self).stylesheet(base, document)
+    }
+}
+
+impl crate::packs::Selection<'_> {
+    pub fn stylesheet(self, base: &Snapshot, document: Document<'_>) -> String {
+        let regions: Vec<_> = self.regions.into_iter().flatten().collect();
         let mut exceptions = Exceptions::default();
         let mut result = base.resolve(document, &mut exceptions, &regions);
+        let mut cookie_site = HashSet::new();
         let mut cookie_exceptions = Exceptions::default();
         let mut cookie_allowed = Categories::default();
         if let Some(cookie) = self.cookie {
@@ -161,6 +168,11 @@ impl crate::packs::Supplements<'_> {
                 &mut cookie_exceptions,
                 &[],
             );
+            for &name in NOTICE_PRIORITY {
+                if extra.selectors.contains(name) {
+                    cookie_site.insert(name);
+                }
+            }
             result.selectors.extend(extra.selectors);
             cookie_allowed = extra.generic_allowed;
         }
@@ -191,6 +203,21 @@ impl crate::packs::Supplements<'_> {
             );
         }
         if let Some(cookie) = self.cookie {
+            let eligible = |name: &str| {
+                cookie_site.contains(name)
+                    || (cookie_allowed.ads
+                        && cookie.cosmetic.generic.selectors.contains_key(name)
+                        && !cookie_exceptions.ads.contains(name))
+            };
+            // Reserve bounded space for the bundled repair in the same sheet.
+            if matches!(document.frame, super::Frame::TopLevel)
+                && NOTICE_PRIORITY.iter().any(|name| eligible(name))
+            {
+                output.limit = output
+                    .limit
+                    .saturating_sub(super::repairs::MAX_BYTES)
+                    .max(output.css.len());
+            }
             cookie.cosmetic.generic.append(
                 &mut output,
                 cookie_allowed,
@@ -198,6 +225,17 @@ impl crate::packs::Supplements<'_> {
                 NOTICE_PRIORITY,
                 true,
             );
+            // A near-full budget can omit even priority selectors. Intersect
+            // again so a notice that stays visible never unlocks the page.
+            if let Some(css) = super::repairs::replacement(
+                super::repairs::SCROLL_V1,
+                "stylesheet",
+                document.frame,
+                |name| output.emitted.contains(name) && eligible(name),
+            ) && output.css.len() + css.len() <= MAX_SITE_BYTES + MAX_GENERIC_BYTES
+            {
+                output.css.push_str(&css);
+            }
         }
         output.css
     }

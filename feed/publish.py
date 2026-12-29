@@ -15,7 +15,16 @@ TOOLS = ROOT / "target/release/examples"
 REPO = "repos/quiddance/lorica"
 # One isolated cache, immutable tag namespace and pointer per pack. An
 # unrecognized dispatch must never fall through to the base publisher.
+TERMS = "! Licence: https://easylist.to/pages/licence.html"
 PACKS = {
+    "easylist-china": ("EasyList China", "https://github.com/easylist/easylistchina",
+                       494400, "The End", TERMS),
+    "easylist-dutch": ("EasyList Dutch", "https://github.com/easylist/easylistdutch",
+                       69300, "hide_whitelist.txt", TERMS),
+    "easylist-portuguese": ("EasyList Portuguese", "https://github.com/easylist/easylistportuguese",
+                            76000, "adult_allowlist_popup.txt", TERMS),
+    "easylist-spanish": ("EasyList Spanish", "https://github.com/easylist/easylistspanish",
+                         129000, "adult_allowlist_popup.txt", TERMS),
     "easylist-germany": ("EasyList Germany", "https://easylist.to/easylistgermany/easylistgermany.txt",
                          283985, "easylistgermany_allowlist_popup.txt", "! Licence: https://easylist.to/pages/licence.html"),
     "easylist-italy": ("EasyList Italy", "https://github.com/easylist/easylistitaly",
@@ -90,28 +99,62 @@ def upstream(url):
                "--max-filesize", "3000000", "--retry", "3", url)
 
 
-def italy():
-    meta = json.loads(upstream("https://api.github.com/repos/easylist/easylistitaly/commits/HEAD"))
+# Reviewed source paths only. Never interpret upstream include directives.
+DUTCH = ("block_general", "block_third_party_server", "block_first_party_server",
+         "block_third_party_resource", "block_first_party_resource", "block_third_party_popup",
+         "block_first_party_popup", "block_third_party_whitelist", "block_first_party_whitelist",
+         "hide_general", "hide_specific", "hide_whitelist")
+IBERIAN = ("general_block", "general_block_dimensions", "general_block_popup", "general_hide",
+           "allowlist_general_hide", "adservers", "adservers_popup", "thirdparty", "thirdparty_popup",
+           "specific_block", "specific_block_popup", "specific_hide", "allowlist", "allowlist_dimensions",
+           "allowlist_popup")
+ADULT = ("adservers", "adservers_popup", "thirdparty", "thirdparty_popup", "specific_block",
+         "specific_block_popup", "specific_hide", "allowlist", "allowlist_popup")
+AUTHORS = {"easylist-italy": "The EasyList authors", "easylist-china": "John and Li",
+           "easylist-dutch": "Famlam", "easylist-portuguese": "Felippe Santos",
+           "easylist-spanish": "Felippe Santos"}
+
+
+def sections(pack):
+    repo = pack.replace("-", "")
+    if pack == "easylist-china":
+        return ["easylistchina.txt"]
+    if pack == "easylist-dutch":
+        return [f"{repo}/{name}.txt" for name in DUTCH]
+    if pack == "easylist-italy":
+        return [f"{repo}/{repo}_{name}.txt" for name in ITALY_SECTIONS]
+    require(pack in ("easylist-spanish", "easylist-portuguese"), "unexpected source")
+    return ([f"{repo}/{repo}_{name}.txt" for name in IBERIAN] +
+            [f"{repo}_adult/adult_{name}.txt" for name in ADULT])
+
+
+def regional(pack):
+    title, url, _, _, terms = PACKS[pack]
+    repo = pack.replace("-", "")
+    api = f"https://api.github.com/repos/easylist/{repo}"
+    meta = json.loads(upstream(api + "/commits/HEAD"))
     commit = meta["sha"]
     require(re.fullmatch("[0-9a-f]{40}", commit), "invalid source revision")
     version = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
-    header = (f"[Adblock Plus 1.1]\n! Version: {version}\n! Title: EasyList Italy\n"
-              f"! Homepage: https://easylist.to/\n! Expires: 1 days\n! Commit: {commit}\n"
-              "! Licenza: https://easylist.to/pages/licence.html\n"
-              "! Compiled by Lorica from The EasyList authors' Italian filters.\n")
+    header = (f"[Adblock Plus 1.1]\n! Version: {version}\n! Title: {title}\n"
+              f"! Homepage: {url}\n! Expires: 1 days\n! Commit: {commit}\n{terms}\n"
+              f"! Compiled by Lorica from filters by {AUTHORS[pack]}.\n")
     tree_sha = meta["commit"]["tree"]["sha"]
     require(re.fullmatch("[0-9a-f]{40}", tree_sha), "bad tree")
-    tree = json.loads(upstream(f"https://api.github.com/repos/easylist/easylistitaly/git/trees/{tree_sha}?recursive=1"))
-    files = {e["path"]: e for e in tree["tree"] if e["type"] == "blob" and e["mode"] == "100644"}
-    require(not tree["truncated"] and tree["sha"] == meta["commit"]["tree"]["sha"], "incomplete tree")
+    tree = json.loads(upstream(f"{api}/git/trees/{tree_sha}?recursive=1"))
+    files = {e["path"]: e for e in tree["tree"] if e["type"] == "blob" and e["mode"] in ("100644", "100755")}
+    require(not tree["truncated"] and tree["sha"] == tree_sha, "incomplete tree")
     parts = [header.encode()]
-    for section in ITALY_SECTIONS:
-        name = f"easylistitaly_{section}.txt"
-        data = upstream(f"https://raw.githubusercontent.com/easylist/easylistitaly/{commit}/easylistitaly/{name}")
-        entry = files[f"easylistitaly/{name}"]
-        require(len(data) == entry["size"] < 300000, "unexpected section size")
+    for name in sections(pack):
+        entry = files[name]
+        data = upstream(f"https://raw.githubusercontent.com/easylist/{repo}/{commit}/{name}")
+        require(len(data) == entry["size"] < 600000, "unexpected section size")
         require(run("git", "hash-object", "--stdin", data=data).decode().strip() == entry["sha"],
                 "section differs from upstream Git blob")
+        if pack == "easylist-china":
+            require(data.startswith(b"[Adblock Plus 2.0]") and
+                    b"! License: https://easylist.to/pages/licence.html" in data[:1024], "unexpected China header")
+            data = data.split(b"\n", 1)[1]
         parts.extend([f"! {name}\n".encode(), data, b"\n"])
     return b"".join(parts)
 
@@ -151,7 +194,12 @@ def credits(pack):
         return ("EasyList Cookie by [The EasyList authors and Fanboy](https://github.com/easylist/easylist), "
                 "unchanged under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).")
     title = "EasyList and EasyPrivacy" if pack == "base" else PACKS[pack][0]
-    change = "Compiled from the 14 upstream sections with a Lorica header" if pack == "easylist-italy" else "Unchanged"
+    if pack in AUTHORS:
+        return (f"{title} by [{AUTHORS[pack]}]({PACKS[pack][1]}). "
+                f"Compiled from {len(sections(pack))} reviewed source files with a Lorica header and separators "
+                "under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). "
+                "[Source terms](https://easylist.to/pages/licence.html)")
+    change = "Unchanged"
     return (title + " by [The EasyList authors](https://easylist.to/), "
             + change + " under [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). "
             "[Source terms](https://easylist.to/pages/licence.html)")
@@ -171,7 +219,7 @@ def prepare(correction):
     receipts = {}
     args = []
     for name, (title, url) in sources.items():
-        data = lists[name] if correction else italy() if name == "easylist-italy" else upstream(url)
+        data = lists[name] if correction else regional(name) if name in AUTHORS else upstream(url)
         info = validate(title, data, correction) if PACK == "base" else validate_pack(name, data, correction)
         receipts[name] = {"url": url, **info}
         Path(name + ".txt").write_bytes(data)
@@ -194,6 +242,18 @@ def prepare(correction):
         + "\x60\x60\x60json\n" + json.dumps(receipts, indent=2) + "\n\x60\x60\x60\n")
 
 
+def current_pointer(sha):
+    # The Contents API can transcode a binary signature. Fetch the exact
+    # Git blob named by the same SHA used for the conditional update.
+    require(re.fullmatch("[0-9a-f]{40}", sha), "invalid pointer blob")
+    blob = json.loads(run("gh", "api", REPO + "/git/blobs/" + sha))
+    require(blob["sha"] == sha and blob["encoding"] == "base64", "unexpected pointer blob")
+    wire = base64.b64decode(blob["content"])
+    require(run("git", "hash-object", "--stdin", data=wire).decode().strip() == sha,
+            "pointer blob mismatch")
+    return verify(wire)
+
+
 def promote():
     pointer = Path("v1.bin").read_bytes()
     revision = verify(pointer)["revision"]
@@ -206,7 +266,7 @@ def promote():
     branches = json.loads(run("gh", "api", REPO + "/git/matching-refs/heads/" + CHANNEL))
     if any(b["ref"] == "refs/heads/" + CHANNEL for b in branches):
         current = json.loads(run("gh", "api", PATH + "?ref=" + CHANNEL))
-        require(verify(base64.b64decode(current["content"]))["revision"] < revision, "stale sequence")
+        require(current_pointer(current["sha"])["revision"] < revision, "stale sequence")
         old = ["-f", "sha=" + current["sha"]]
     tag = f"{PREFIX}-{revision}"
     run("gh", "release", "create", tag, "lorica.bin", "--target", head, "--prerelease",

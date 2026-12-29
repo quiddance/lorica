@@ -370,7 +370,7 @@ fn list_status(ui: &mut Ui, model: &Model) {
     ui.row(style! {gap:8,align:Align::Center}, |ui| {
         let details = ui.button_content("List details", move || toggle.set(!toggle.get()), |ui| {
             ui.text(move || if open.get() { "⌄".into() } else { "›".into() })
-                .style(|| style! {font_size:16,opacity:0.72,width:10});
+                .style(|| style! {font_size:14,opacity:0.72,min_width:14,shrink:0});
             ui.text(move || s.get().lists.as_ref().map_or_else(|| "Lists unavailable".into(), |l| l.summary.clone()))
                 .style(|| style! {font_size:12,opacity:0.76,shrink:1,min_width:0});
         });

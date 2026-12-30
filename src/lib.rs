@@ -13,6 +13,8 @@ use std::{
 
 #[cfg(feature = "cosmetic")]
 pub mod cosmetic;
+#[cfg(feature = "navigation")]
+pub mod navigation;
 pub mod packs;
 pub mod update;
 

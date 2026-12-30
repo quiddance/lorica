@@ -1,0 +1,6 @@
+sig signature oauth_signature hmac hash token access_token id_token
+key-pair-id policy expires code state samlrequest samlresponse sigalg jwt
+auth authorization signed lsig hdnts hdnea x-amz-* x-goog-* *_signature *-signature *_sig
+client_id redirect_uri response_type code_challenge nonce relaystate session_state
+checkout payment unsubscribe download x-ms-signature access_key api_key
+*_token *-token *-sig

@@ -59,6 +59,30 @@ Pass the initiating document, resource type and HTTP method on every check, incl
 
 The Eidos component accepts an optional `packs` object with `germany`, `italy`, `cookie` and an optional `suggested` region. Only send a suggestion derived locally. Provide optional booleans for `china`, `dutch`, `portuguese` and `spanish` when supported. Handle each operation of the same name. Regional choices expand in place. The list count excludes pending downloads. Both cookie switches display one confirmed value. Hosts supply list health and update timing. Keep `lists.summary` short enough for a status row next to **Update now**. The row expands to reveal `lists.details` and stays open as the host delivers updates.
 
+## Protect a link
+
+Enable the optional `navigation` feature. Supply facts from the browser before a user follows a link. A result of `None` leaves the navigation alone.
+
+```rust
+use lorica::navigation::{Navigation, protect};
+
+let result = protect(Navigation {
+    source: "https://news.example.com/",
+    target: "https://shop.example.net/book?id=7&gclid=abc#reviews",
+    method: "GET",
+    top_level: true,
+    user_link: true,
+    trackers: true,
+});
+assert_eq!(result.as_deref(), Some("https://shop.example.net/book?id=7#reviews"));
+```
+
+The policy removes `fbclid`, `gclid`, `dclid`, `msclkid`, `ttclid` and `twclid` on eligible cross-site links. It keeps campaign fields, repeated unrelated fields, ordering and escapes. Opaque origins, ambiguous keys, protected parameters and sensitive routes leave the original intact. Hosts can share the [protected name catalog](src/protected.txt) with copy commands.
+
+The first redirect catalog recognizes only the HTTPS root of `out.reddit.com` with one `url` field and `t.umblr.com/redirect` with one `z` field. It accepts one encoded HTTPS destination. Extra fields, nested catalog entries and ambiguous destinations or IP literals are ineligible. These URL shapes were checked against [public documentation](https://github.com/Coreho/nudl/blob/master/docs/RULES.md) on 30 December 2026. Tests use synthetic links. Remote behavior can change.
+
+Always recheck site permissions for the source, wrapper and proposed destination. Keep browser security checks, referrer policy and profile routing in force. Exclude forms, downloads, history, retries and server redirects from `user_link`. Never send a URL to the component. Set `repair.originalHost` to the original hostname only when the current document supports a one-shot retry. Consume `OpenOriginal` after validating the document again. Discard the original on navigation and keep it out of telemetry.
+
 ## Resolve site selectors
 
 Enable the optional `cosmetic` feature to ask the same snapshot which elements to hide. The default build only checks network requests.
@@ -117,6 +141,6 @@ cargo fmt --check
 
 ## Scope and license
 
-Lorica handles network decisions and optional selector matching. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
+Lorica handles network decisions, optional navigation cleanup and selector matching. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
 
 Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. The [signed base channel](LISTS.md#production-base-channel) distributes EasyList and EasyPrivacy separately from the crate.

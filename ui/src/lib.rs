@@ -80,6 +80,8 @@ pub struct Site {
 pub struct Repair {
     pub can_reveal: bool,
     pub can_reload: bool,
+    #[serde(default)]
+    pub original_host: Option<String>,
     pub revealed: bool,
     pub ads_paused: bool,
 }
@@ -118,6 +120,7 @@ pub enum Action {
     Inspect(bool),
     Reveal(bool),
     ReloadOnce,
+    OpenOriginal,
     Privacy,
 }
 
@@ -797,6 +800,15 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     nav.detail(ui, View::Repair, "Site not working?", move |ui| {
         let s = model.clone();
         note(ui, move || format!("{} · This tab only", s.get().page().host));
+        let cap = model.clone();
+        let original = model.clone();
+        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r| r.original_host.is_some()), move |ui| {
+            action(ui, "Open original link", Action::OpenOriginal);
+            let original = original.clone();
+            note(ui, move || original.get().page().repair.as_ref()
+                .and_then(|r| r.original_host.as_ref())
+                .map_or_else(String::new, |host| format!("Opens {host} once with tracking intact.")));
+        });
         let s = model.clone();
         let cap = model.clone();
         ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r| !r.revealed), move |ui| {

@@ -187,7 +187,22 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
         ads_paused: false,
     });
     assert_eq!(update(&mut ui, &state), 1);
+    let reject_invalid = |ui: &mut App| {
+        for host in ["", "https://example.org/?a=b", "host\0more"] {
+            let mut bad = state.clone();
+            bad.site
+                .as_mut()
+                .unwrap()
+                .repair
+                .as_mut()
+                .unwrap()
+                .original_host = Some(host.into());
+            assert_eq!(update(ui, &bad), 0);
+        }
+    };
+    reject_invalid(&mut ui);
     assert_eq!(event(&mut ui, "Site not working?", None), 1);
+    reject_invalid(&mut ui);
     assert!(intents(&mut ui).is_empty());
     assert_eq!(event(&mut ui, "Allow ads for one reload", None), 0);
     assert_eq!(event(&mut ui, "Show hidden elements", None), 1);

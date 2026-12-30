@@ -68,6 +68,7 @@ fn sensitive(url: &Url) -> bool {
     // Don't try to interpret encoded routes or fragment-based identity flows.
     let path = url.path().to_ascii_lowercase();
     let host = url.host_str().unwrap_or_default();
+    let fragment = url.fragment().unwrap_or_default().to_ascii_lowercase();
     path.contains(['%', ';'])
         || url.fragment().is_some_and(|s| s.contains(['=', '%']))
         || [
@@ -92,7 +93,11 @@ fn sensitive(url: &Url) -> bool {
             "authorize",
         ]
         .iter()
-        .any(|word| path.contains(word) || host.split('.').any(|label| label == *word))
+        .any(|word| {
+            path.contains(word)
+                || fragment.contains(word)
+                || host.split('.').any(|label| label == *word)
+        })
 }
 
 fn fields(url: &Url) -> Option<Vec<(&str, &str)>> {
@@ -162,6 +167,7 @@ pub fn protect(request: Navigation<'_>) -> Option<String> {
     }
     let source = web(request.source)?;
     let original = web(request.target)?;
+    fields(&source)?;
     let from = site(&source)?;
     if from == site(&original)? || sensitive(&source) {
         return None;

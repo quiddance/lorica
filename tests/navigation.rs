@@ -187,3 +187,26 @@ fn one_known_hop_decoded_exactly_once() {
         );
     }
 }
+
+#[test]
+fn protects_fragment_flows_and_sensitive_sources() {
+    let target = "https://shop.example.net/?gclid=x";
+    for suffix in ["#/checkout", "#!/payment", "#/login", "#saml"] {
+        assert!(protect(link(&format!("{target}{suffix}"))).is_none());
+    }
+    assert!(
+        protect(link(
+            "https://out.reddit.com/?url=https%3A%2F%2Fexample.net%2F%23%2Fcheckout"
+        ))
+        .is_none()
+    );
+    for source in ["https://example.com/?code=x", "https://example.com/?x&&y=1"] {
+        assert!(
+            protect(Navigation {
+                source,
+                ..link(target)
+            })
+            .is_none()
+        );
+    }
+}

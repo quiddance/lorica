@@ -863,7 +863,13 @@ fn valid_counts(ads: u64, trackers: u64, unique: u64) -> bool {
 }
 
 fn valid_site(p: &Site) -> bool {
-    if !valid_host(&p.host) || p.destinations.len() > 12 {
+    if !valid_host(&p.host)
+        || p.destinations.len() > 12
+        || p.repair
+            .as_ref()
+            .and_then(|r| r.original_host.as_deref())
+            .is_some_and(|host| !valid_host(host))
+    {
         return false;
     }
     let (mut ads, mut trackers, mut unique) =

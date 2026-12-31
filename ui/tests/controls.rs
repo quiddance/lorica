@@ -536,3 +536,69 @@ fn profile_and_site_permissions_are_independent_confirmed_controls() {
     state.permissions.as_mut().unwrap().domain = None;
     assert_eq!(update(&mut ui, &state), 0);
 }
+
+#[test]
+fn settings_share_one_back_action_and_show_help_only_for_available_controls() {
+    use lorica_ui::Permissions;
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    state.permissions = Some(Permissions {
+        scripts: Some(false),
+        ..Default::default()
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    for title in ["Protection level", "Filter lists", "Site permissions"] {
+        assert_eq!(event(&mut ui, title, None), 1);
+        let nodes = ui.inspect();
+        let backs: Vec<_> = nodes
+            .iter()
+            .filter(|n| n.label.starts_with("Back, "))
+            .collect();
+        assert_eq!(backs.len(), 1);
+        assert_eq!(backs[0].label, format!("Back, {title}"));
+        assert!(
+            nodes
+                .iter()
+                .any(|n| n.parent == Some(backs[0].id) && n.text == "back")
+        );
+        if title == "Site permissions" {
+            assert!(contains(&ui, "This profile"));
+            assert!(contains(&ui, "Some sites need scripts"));
+            assert!(!contains(&ui, "Limits tracking"));
+            assert!(!contains(&ui, "secure connection"));
+            let p = state.permissions.as_mut().unwrap();
+            p.scripts = None;
+            p.third_party_cookies = Some(true);
+            p.upgrade = Some(true);
+            assert_eq!(update(&mut ui, &state), 1);
+            assert!(!contains(&ui, "Some sites need scripts"));
+            assert!(contains(&ui, "Limits tracking"));
+            assert!(contains(&ui, "secure connection"));
+        }
+        assert_eq!(event(&mut ui, "Back", None), 1);
+        assert!(contains(&ui, "Site exceptions"));
+        assert!(intents(&mut ui).is_empty());
+    }
+}
+
+#[test]
+fn losing_the_last_permission_returns_to_the_overview() {
+    use lorica_ui::Permissions;
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    for empty in [Some(Permissions::default()), None] {
+        state.permissions = Some(Permissions {
+            upgrade: Some(false),
+            ..Default::default()
+        });
+        assert_eq!(update(&mut ui, &state), 1);
+        assert_eq!(event(&mut ui, "Site permissions", None), 1);
+        assert!(contains(&ui, "Upgrade to HTTPS"));
+        state.permissions = empty;
+        assert_eq!(update(&mut ui, &state), 1);
+        assert!(contains(&ui, "Protection level"));
+        assert!(!contains(&ui, "Site permissions"));
+        assert!(!contains(&ui, "Upgrade to HTTPS"));
+        assert!(intents(&mut ui).is_empty());
+    }
+}

@@ -43,6 +43,10 @@ pub struct Permissions {
 }
 
 impl Permissions {
+    fn has_defaults(&self) -> bool {
+        self.third_party_cookies.is_some() || self.scripts.is_some() || self.upgrade.is_some()
+    }
+
     fn valid(&self, site: Option<&Site>) -> bool {
         self.domain.is_some() == self.forget.is_some()
             && self.domain.as_deref().is_none_or(|domain| {
@@ -200,11 +204,28 @@ fn switch(
     enabled: impl Fn(&Snapshot) -> bool + Copy + 'static,
     intent: impl Fn(bool) -> Action + Copy + 'static,
 ) {
+    switch_row(ui, title, None, model, read, enabled, intent);
+}
+
+fn switch_row(
+    ui: &mut Ui,
+    title: &'static str,
+    help: Option<&'static str>,
+    model: &Model,
+    read: impl Fn(&Snapshot) -> bool + Copy + 'static,
+    enabled: impl Fn(&Snapshot) -> bool + Copy + 'static,
+    intent: impl Fn(bool) -> Action + Copy + 'static,
+) {
     let confirmed = model.clone();
     let active = model.clone();
     ui.row(style! {align:Align::Center,gap:8}, |ui| {
-        ui.text(move || title.into())
-            .style(|| style! {font_size:13,grow:1,shrink:1,min_width:0});
+        ui.column(style! {grow:1,shrink:1,min_width:0,gap:2}, |ui| {
+            ui.text(move || title.into())
+                .style(|| style! {font_size:13,shrink:1,min_width:0});
+            if let Some(hint) = help {
+                caption(ui, move || hint.into());
+            }
+        });
         let shown = signal(read(&confirmed.get()));
         let sync = shown.clone();
         let source = model.clone();
@@ -218,7 +239,7 @@ fn switch(
                 send(&sink, intent(value));
             }
         })
-        .style(move || style! {width:if active.get().site.is_some(){54}else{40},height:24,shrink:0,enabled:enabled(&active.get())});
+        .style(move || style! {width:54,height:24,shrink:0,enabled:enabled(&active.get())});
     });
 }
 
@@ -269,9 +290,7 @@ fn link(
             format!("{title}, {suffix}{state}")
         }
     });
-    button.style(
-        || style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,min_height:32},
-    );
+    navigation_row(&button);
     button
 }
 
@@ -296,9 +315,6 @@ impl Navigation {
             },
             summary,
         );
-        if matches!(target, View::Repair | View::Requests) {
-            site_row(&link);
-        }
         if self.returning.get() == target {
             link.request_focus();
         }
@@ -326,7 +342,15 @@ impl Navigation {
                         back.returning.set(target);
                         back.view.set(View::Overview);
                     };
-                    panel_heading(ui, title, nav.panel.clone(), leave).request_focus();
+                    if target == View::Permissions {
+                        ui.row(style! {align:Align::Center,gap:8}, |ui| {
+                            panel_heading(ui, title, None, leave).request_focus();
+                            ui.column(style! {grow:1}, |_| {});
+                            caption(ui, || "This profile".into());
+                        });
+                    } else {
+                        panel_heading(ui, title, nav.panel.clone(), leave).request_focus();
+                    }
                     content(ui);
                 });
             },
@@ -474,19 +498,15 @@ fn optional_lists(ui: &mut Ui, model: &Model, regions: bool) {
                     ui.column(style! {gap:0}, |ui| regional_lists(ui, &state));
                     separator(ui);
                 }
-                ui.column(style! {gap:2}, |ui| {
-                    switch(
-                        ui,
-                        "Block cookie banners",
-                        &state,
-                        |s| s.packs.is_some_and(|p| p.cookie),
-                        |s| s.packs.is_some(),
-                        Action::Cookie,
-                    );
-                    note(ui, || {
-                        "Hides notices without accepting or rejecting cookies.".into()
-                    });
-                });
+                switch_row(
+                    ui,
+                    "Block cookie banners",
+                    Some("Hides notices without accepting or rejecting cookies."),
+                    &state,
+                    |s| s.packs.is_some_and(|p| p.cookie),
+                    |s| s.packs.is_some(),
+                    Action::Cookie,
+                );
                 if regions {
                     separator(ui);
                 }
@@ -551,22 +571,28 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
     let source = model.clone();
     let state = model.clone();
     ui.show_when(move || source.get().permissions.is_some(), move |ui| {
-        ui.column(style! {gap:10,padding_y:5}, |ui| {
-        let mut toggle = |title, field: fn(&Permissions) -> Option<bool>, intent: fn(bool) -> Action| {
-            let model = state.clone();
-            let read = move |s: &Snapshot| s.permissions.as_ref().and_then(field);
-            let cap = model.clone();
-            ui.show_when(move || read(&cap.get()).is_some(), move |ui| {
-                switch(ui, title, &model, move |s| read(s).unwrap_or(false), move |s| read(s).is_some(), intent);
-            });
-        };
-        if site {
-            toggle("Block site cookies", |p| p.site_cookies, Action::SiteCookies);
-        } else {
-            toggle("Block third-party cookies", |p| p.third_party_cookies, Action::ThirdPartyCookies);
-        }
-        toggle("Block JavaScript", |p| p.scripts, Action::Scripts);
-        toggle("Upgrade to HTTPS", |p| p.upgrade, Action::Upgrade);
+        ui.column(style! {gap:if site {10} else {0},padding_y:if site {5} else {0}}, |ui| {
+            let mut toggle = |title, hint: Option<&'static str>, field: fn(&Permissions) -> Option<bool>, intent: fn(bool) -> Action| {
+                let model = state.clone();
+                let read = move |s: &Snapshot| s.permissions.as_ref().and_then(field);
+                let cap = model.clone();
+                ui.show_when(move || read(&cap.get()).is_some(), move |ui| {
+                    if !site {
+                        separator(ui);
+                    }
+                    ui.column(style! {padding_y:if site {0} else {9}}, |ui| {
+                        switch_row(ui, title, hint, &model,
+                            move |s| read(s).unwrap_or(false), move |s| read(s).is_some(), intent);
+                    });
+                });
+            };
+            if site {
+                toggle("Block site cookies", None, |p| p.site_cookies, Action::SiteCookies);
+            } else {
+                toggle("Block third-party cookies", Some("Limits tracking across sites."), |p| p.third_party_cookies, Action::ThirdPartyCookies);
+            }
+            toggle("Block JavaScript", (!site).then_some("Some sites need scripts to work."), |p| p.scripts, Action::Scripts);
+            toggle("Upgrade to HTTPS", (!site).then_some("Requests a secure connection for HTTP pages."), |p| p.upgrade, Action::Upgrade);
         });
         if site {
             let cap = state.clone();
@@ -602,12 +628,13 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     ui.show_when(
         move || view.get() == View::Overview,
         move |ui| {
-            ui.column(style! {gap:6}, |ui| {
+            ui.column(style! {gap:0}, |ui| {
                 let s = state.clone();
                 overview.row(ui, View::Level, "Protection level", move || {
                     format!("{}  ›", level(&s.get()))
                 });
                 let s = state.clone();
+                separator(ui);
                 overview.row(ui, View::Lists, "Filter lists", move || {
                     s.get()
                         .lists
@@ -618,13 +645,20 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                 let controls = overview.clone();
                 let cap = state.clone();
                 ui.show_when(
-                    move || cap.get().permissions.is_some(),
+                    move || {
+                        cap.get()
+                            .permissions
+                            .as_ref()
+                            .is_some_and(Permissions::has_defaults)
+                    },
                     move |ui| {
+                        separator(ui);
                         controls.row(ui, View::Permissions, "Site permissions", || {
                             "This profile  ›".into()
                         });
                     },
                 );
+                separator(ui);
                 let sink = ui.host_intents();
                 link(
                     ui,
@@ -637,11 +671,7 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     );
     let state = model.clone();
     nav.detail(ui, View::Permissions, "Site permissions", move |ui| {
-        separator(ui);
         permissions(ui, &state, false);
-        caption(ui, || {
-            "Defaults for this profile. Reload open pages after changes.".into()
-        });
     });
     let state = model.clone();
     nav.detail(ui, View::Level, "Protection level", move |ui| {
@@ -676,8 +706,8 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
         );
         optional_lists(ui, &state, false);
         separator(ui);
-        ui.row(style! {gap:8,align:Align::Center}, |ui| {
-            ui.text(|| "Reload after changes. Site exceptions stay saved.".into())
+        ui.row(style! {min_height:32,gap:8,align:Align::Center}, |ui| {
+            ui.text(|| "Reload open pages to apply changes.".into())
                 .style(|| style! {font_size:12,opacity:0.74,grow:1,shrink:1,min_width:0});
             let s = state.clone();
             action(ui, "Use Standard", Action::Standard)
@@ -709,32 +739,22 @@ fn panel_heading(
     page: Option<Model>,
     leave: impl FnMut() + 'static,
 ) -> Element {
-    let Some(site) = page else {
-        let button = ui.button_content("Back", leave, |ui| {
-            ui.text(|| "‹".into()).style(|| style! {font_size:20});
-            ui.text(move || title.into())
-                .style(|| style! {font_size:13,font_weight:600,shrink:1});
-        });
-        button.button_accessible_label(move || format!("Back, {title}"));
-        button.style(|| {
-            style! {
-                button_variant:ButtonVariant::Plain,align:Align::Center,gap:6,
-                min_height:28,padding_x:2,padding_y:0
-            }
-        });
-        return button;
-    };
-    let spoken = site.clone();
+    let spoken = page.clone();
     let button = ui.button_content("Back", leave, |ui| {
         ui.icon(Icon::Back)
             .style(|| style! {width:18,height:16,opacity:0.8});
         ui.column(style! {grow:1,shrink:1,min_width:0,gap:2}, |ui| {
             ui.text(move || title.into())
                 .style(|| style! {font_size:13,font_weight:600});
-            caption(ui, move || site.get().page().host.clone());
+            if let Some(site) = page {
+                caption(ui, move || site.get().page().host.clone());
+            }
         });
     });
-    button.button_accessible_label(move || format!("Back, {title}, {}", spoken.get().page().host));
+    button.button_accessible_label(move || match &spoken {
+        Some(site) => format!("Back, {title}, {}", site.get().page().host),
+        None => format!("Back, {title}"),
+    });
     button.style(|| {
         style! {
             button_variant:ButtonVariant::Plain,align:Align::Center,gap:9,
@@ -744,7 +764,7 @@ fn panel_heading(
     button
 }
 
-fn site_row(element: &Element) {
+fn navigation_row(element: &Element) {
     element.style(|| {
         style! {
             button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,
@@ -978,7 +998,6 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             format!("{status}  {suffix}")
                         },
                     );
-                    site_row(&controls);
                     if overview.returning.get() == View::Controls {
                         controls.request_focus();
                     }
@@ -1409,12 +1428,18 @@ fn surface(surface: Surface) -> Ui {
             {
                 return Err("Remount for a new document".into());
             }
-            if active.get() == View::Repair
-                && !next
+            let available = match active.get() {
+                View::Repair => next
                     .site
                     .as_ref()
-                    .is_some_and(|p| p.can_repair && p.repair.is_some())
-            {
+                    .is_some_and(|p| p.can_repair && p.repair.is_some()),
+                View::Permissions => next
+                    .permissions
+                    .as_ref()
+                    .is_some_and(Permissions::has_defaults),
+                _ => true,
+            };
+            if !available {
                 active.set(View::Overview);
             }
             existing.set(Rc::new(next));

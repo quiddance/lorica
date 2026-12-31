@@ -1,7 +1,7 @@
 //! Privacy and document controls. The host owns policy, storage and navigation.
 //! Each view consumes JSON snapshots and sends JSON actions through Eidos.
 
-use eidos::{Align, ButtonVariant, Element, HostIntents, Signal, Ui, effect, signal, style};
+use eidos::{Align, ButtonVariant, Element, HostIntents, Icon, Signal, Ui, effect, signal, style};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 
@@ -122,6 +122,8 @@ pub enum Action {
     ReloadOnce,
     OpenOriginal,
     Privacy,
+    /// Return from a page panel to its host.
+    Back,
 }
 
 type Model = Signal<Rc<Snapshot>>;
@@ -170,7 +172,7 @@ fn switch(
                 send(&sink, intent(value));
             }
         })
-        .style(move || style! {width:40,height:24,shrink:0,enabled:enabled(&active.get())});
+        .style(move || style! {width:if active.get().site.is_some(){54}else{40},height:24,shrink:0,enabled:enabled(&active.get())});
     });
 }
 
@@ -186,6 +188,7 @@ enum View {
 
 #[derive(Clone)]
 struct Navigation {
+    panel: Option<Model>,
     view: Signal<View>,
     returning: Signal<View>,
 }
@@ -246,6 +249,9 @@ impl Navigation {
             },
             summary,
         );
+        if matches!(target, View::Repair | View::Requests) {
+            site_row(&link);
+        }
         if self.returning.get() == target {
             link.request_focus();
         }
@@ -264,30 +270,16 @@ impl Navigation {
             move || view.get() == target,
             move |ui| {
                 ui.column(style! {gap:10}, |ui| {
-                    ui.row(style! {align:Align::Center,gap:8}, |ui| {
-                        let back = nav.clone();
-                        let sink = ui.host_intents();
-                        let leave = move || {
-                            if target == View::Requests {
-                                send(&sink, Action::Inspect(false));
-                            }
-                            back.returning.set(target);
-                            back.view.set(View::Overview);
-                        };
-                        if matches!(target, View::Level | View::Lists) {
-                            let button = ui.button_content("Back", leave, |ui| {
-                                ui.text(|| "‹".into()).style(|| style! {font_size:20});
-                                ui.text(move || title.into()).style(|| style! {font_size:13,font_weight:600,shrink:1});
-                            });
-                            button.button_accessible_label(move || format!("Back, {title}"));
-                            button.style(|| style! {button_variant:ButtonVariant::Plain,align:Align::Center,gap:6,min_height:28,padding_x:2,padding_y:0});
-                            button.request_focus();
-                        } else {
-                            ui.button("Back", leave).request_focus();
-                            ui.text(move || title.into())
-                                .style(|| style! {font_size:13,font_weight:600,shrink:1});
+                    let back = nav.clone();
+                    let sink = ui.host_intents();
+                    let leave = move || {
+                        if target == View::Requests {
+                            send(&sink, Action::Inspect(false));
                         }
-                    });
+                        back.returning.set(target);
+                        back.view.set(View::Overview);
+                    };
+                    panel_heading(ui, title, nav.panel.clone(), leave).request_focus();
                     content(ui);
                 });
             },
@@ -598,16 +590,102 @@ impl Snapshot {
     }
 }
 
+fn panel_heading(
+    ui: &mut Ui,
+    title: &'static str,
+    page: Option<Model>,
+    leave: impl FnMut() + 'static,
+) -> Element {
+    let Some(site) = page else {
+        let button = ui.button_content("Back", leave, |ui| {
+            ui.text(|| "‹".into()).style(|| style! {font_size:20});
+            ui.text(move || title.into())
+                .style(|| style! {font_size:13,font_weight:600,shrink:1});
+        });
+        button.button_accessible_label(move || format!("Back, {title}"));
+        button.style(|| {
+            style! {
+                button_variant:ButtonVariant::Plain,align:Align::Center,gap:6,
+                min_height:28,padding_x:2,padding_y:0
+            }
+        });
+        return button;
+    };
+    let spoken = site.clone();
+    let button = ui.button_content("Back", leave, |ui| {
+        ui.icon(Icon::Back)
+            .style(|| style! {width:18,height:16,opacity:0.8});
+        ui.column(style! {grow:1,shrink:1,min_width:0,gap:2}, |ui| {
+            ui.text(move || title.into())
+                .style(|| style! {font_size:13,font_weight:600});
+            caption(ui, move || site.get().page().host.clone());
+        });
+    });
+    button.button_accessible_label(move || format!("Back, {title}, {}", spoken.get().page().host));
+    button.style(|| {
+        style! {
+            button_variant:ButtonVariant::Plain,align:Align::Center,gap:9,
+            min_height:28,padding_x:3,padding_y:0
+        }
+    });
+    button
+}
+
+fn site_row(element: &Element) {
+    element.style(|| {
+        style! {
+            button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,
+            min_height:34,padding_x:0,padding_y:3
+        }
+    });
+}
+
+fn group(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    ui.column(
+        style! {background:0x8888881c,radius:10,padding_x:10,padding_y:4},
+        content,
+    );
+}
+
+fn caption(ui: &mut Ui, read: impl Fn() -> String + 'static) {
+    ui.text(read)
+        .style(|| style! {font_size:11,opacity:0.7,shrink:1,min_width:0});
+}
+
+fn command(
+    ui: &mut Ui,
+    title: &'static str,
+    icon: Option<Icon>,
+    press: impl FnMut() + 'static,
+    enabled: impl Fn() -> bool + 'static,
+) -> Element {
+    let button = ui.button_content(title, press, |ui| {
+        if let Some(i) = icon {
+            ui.icon(i)
+                .style(|| style! {width:16,height:16,opacity:0.76});
+        }
+        ui.text(move || title.into())
+            .style(|| style! {font_size:13,grow:1,shrink:1,min_width:0});
+    });
+    button.style(move || {
+        style! {
+            button_variant:ButtonVariant::Plain,align:Align::Center,gap:8,
+            min_height:30,padding_x:0,padding_y:3,enabled:enabled()
+        }
+    });
+    button
+}
+
 fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
-    let s = state;
     ui.show_when(
         move || expanded.get(),
         move |ui| {
-            ui.column(style! {gap:6}, |ui| {
+            separator(ui);
+            ui.column(style! {gap:9,padding_y:9}, |ui| {
                 switch(
                     ui,
                     "Allow ads",
-                    &s,
+                    &state,
                     |v| v.page().allow_ads,
                     |v| v.ads || v.banners(),
                     Action::AllowAds,
@@ -615,25 +693,28 @@ fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
                 switch(
                     ui,
                     "Allow trackers",
-                    &s,
+                    &state,
                     |v| v.page().allow_trackers,
                     |v| v.trackers,
                     Action::AllowTrackers,
                 );
-                let scope=s.clone();
-                note(ui, move || {
+                let scope = state.clone();
+                caption(ui, move || {
                     if scope.get().banners() {
-                        "Allow ads also allows cookie banners on this host across profiles. Reload for network changes.".into()
+                        "Allowing ads also allows cookie banners. Reload to apply.".into()
                     } else {
-                        "Changes apply to this exact host across profiles. Reload for network changes.".into()
+                        "Reload to apply network changes.".into()
                     }
                 });
-                let read = s.clone();
-                action(ui, "Use defaults", Action::Reset).style(move || {
-                    let snapshot = read.get();
-                    style! {enabled:snapshot.page().allow_ads || snapshot.page().allow_trackers}
+                ui.row(style! {gap:8}, |ui| {
+                    let read = state.clone();
+                    action(ui, "Use defaults", Action::Reset).style(move || {
+                        let m = read.get();
+                        let custom = m.page().allow_ads || m.page().allow_trackers;
+                        style! {button_variant:ButtonVariant::Plain,grow:1,enabled:custom}
+                    });
+                    action(ui, "Reload page", Action::Reload).style(|| style! {grow:1});
                 });
-                action(ui, "Reload page", Action::Reload);
             });
         },
     );
@@ -648,63 +729,98 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     ui.show_when(
         move || view.get() == View::Overview,
         move |ui| {
-            ui.column(style! {gap:6}, |ui| {
-                switch(
-                    ui,
-                    "Site protection",
-                    &state,
-                    Snapshot::protecting,
-                    |s| s.ads || s.trackers || s.banners(),
-                    Action::Protect,
-                );
-                note(ui, || "Site changes apply across profiles.".into());
-                let s = state.clone();
-                overview.row(ui, View::Requests, "Blocked requests", move || {
-                    s.get()
-                        .page()
-                        .blocked_requests
-                        .map_or_else(|| "Details  ›".into(), |n| format!("{n}  ›"))
-                });
-                let open = expanded.clone();
-                let caption = expanded.clone();
-                let s = state.clone();
-                let controls = link(
-                    ui,
-                    "Site controls",
-                    move || open.update(|v| *v = !*v),
-                    move || {
-                        let m = s.get();
-                        let p = m.page();
-                        let status = if p
-                            .repair
-                            .as_ref()
-                            .is_some_and(|r| r.ads_paused || r.revealed)
-                        {
-                            "Temporary repair"
-                        } else if !(m.ads || m.trackers || m.banners()) {
-                            "Off in Privacy"
-                        } else if p.allow_ads || p.allow_trackers {
-                            "Saved exception"
-                        } else {
-                            "Uses defaults"
-                        };
-                        format!("{status}  {}", if caption.get() { "⌃" } else { "⌄" })
-                    },
-                );
-                if overview.returning.get() == View::Controls {
-                    controls.request_focus();
+            ui.column(style! {gap:10}, |ui| {
+                if let Some(panel) = overview.panel.clone() {
+                    let sink = ui.host_intents();
+                    let button = panel_heading(ui, "Site protection", Some(panel), move || {
+                        send(&sink, Action::Back)
+                    });
+                    if overview.returning.get() == View::Overview {
+                        button.request_focus();
+                    }
                 }
-                options(ui, expanded.clone(), state.clone());
-                let cap = state.clone();
-                let nav = overview.clone();
-                let local = state.clone();
-                ui.row(style! {align:Align::Center,gap:8}, |ui| {
+                group(ui, |ui| {
+                    ui.column(style! {padding_y:6,gap:2}, |ui| {
+                        switch(
+                            ui,
+                            if overview.panel.is_some() {
+                                "Protect this site"
+                            } else {
+                                "Site protection"
+                            },
+                            &state,
+                            Snapshot::protecting,
+                            |m| m.ads || m.trackers || m.banners(),
+                            Action::Protect,
+                        );
+                        let status = state.clone();
+                        caption(ui, move || {
+                            let m = status.get();
+                            if !(m.ads || m.trackers || m.banners()) {
+                                "Off in Privacy settings".into()
+                            } else {
+                                "Applies across profiles".into()
+                            }
+                        });
+                    });
+                });
+                group(ui, |ui| {
+                    let s = state.clone();
+                    overview.row(ui, View::Requests, "Blocked requests", move || {
+                        s.get()
+                            .page()
+                            .blocked_requests
+                            .map_or_else(|| "Details  ›".into(), |n| format!("{n}  ›"))
+                    });
+                    separator(ui);
+                    let open = expanded.clone();
+                    let caption = expanded.clone();
+                    let s = state.clone();
+                    let controls = link(
+                        ui,
+                        "Site controls",
+                        move || open.update(|v| *v = !*v),
+                        move || {
+                            let m = s.get();
+                            let p = m.page();
+                            let status = if p.allow_ads || p.allow_trackers {
+                                "Custom"
+                            } else {
+                                "Default"
+                            };
+                            format!("{status}  {}", if caption.get() { "⌃" } else { "⌄" })
+                        },
+                    );
+                    site_row(&controls);
+                    if overview.returning.get() == View::Controls {
+                        controls.request_focus();
+                    }
+                    options(ui, expanded.clone(), state.clone());
+                    let cap = state.clone();
+                    let nav = overview.clone();
+                    let repairs = state.clone();
+                    let local = state.clone();
                     ui.show_when(
                         move || {
                             let m = cap.get();
                             m.page().can_repair && m.page().repair.is_some()
                         },
-                        move |ui| nav.row(ui, View::Repair, "Site not working?", String::new),
+                        move |ui| {
+                            separator(ui);
+                            let status = repairs.clone();
+                            nav.row(ui, View::Repair, "Site not working?", move || {
+                                let m = status.get();
+                                if m.page()
+                                    .repair
+                                    .as_ref()
+                                    .is_some_and(|r| r.ads_paused || r.revealed)
+                                {
+                                    "Repair active  ›".into()
+                                } else {
+                                    "›".into()
+                                }
+                            });
+                        },
                     );
                     ui.show_when(
                         move || {
@@ -712,141 +828,298 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             m.page().can_repair && m.page().repair.is_none()
                         },
                         |ui| {
-                            action(ui, "Site not working?", Action::Repair);
+                            separator(ui);
+                            let sink = ui.host_intents();
+                            command(
+                                ui,
+                                "Site not working?",
+                                None,
+                                move || send(&sink, Action::Repair),
+                                || true,
+                            );
                         },
                     );
-                    action(ui, "Privacy settings", Action::Privacy)
-                        .style(|| style! {button_variant:ButtonVariant::Plain,shrink:1});
                 });
+                let sink = ui.host_intents();
+                command(
+                    ui,
+                    "Privacy settings",
+                    Some(Icon::Settings),
+                    move || send(&sink, Action::Privacy),
+                    || true,
+                );
             });
         },
     );
     let requests = model.clone();
     nav.detail(ui, View::Requests, "Blocked requests", move |ui| {
+        request_detail(ui, &requests)
+    });
+    let returning = nav.returning.clone();
+    let view = nav.view.clone();
+    nav.detail(ui, View::Repair, "Site not working?", move |ui| {
+        repairs(ui, &model);
+        let focus = returning.clone();
+        let open = open_settings.clone();
+        let back = view.clone();
+        command(
+            ui,
+            "Change site settings",
+            Some(Icon::Settings),
+            move || {
+                focus.set(View::Controls);
+                open.set(true);
+                back.set(View::Overview);
+            },
+            || true,
+        );
+    });
+}
+
+fn request_detail(ui: &mut Ui, requests: &Model) {
+    group(ui, |ui| {
         for (label, read) in [
             (
-                "Ad requests",
-                (|p: &Site| Some(p.blocked_ads)) as fn(&Site) -> Option<u64>,
+                "Unique requests",
+                (|p: &Site| p.blocked_requests) as fn(&Site) -> Option<u64>,
             ),
-            ("Tracker requests", |p: &Site| Some(p.blocked_trackers)),
-            ("Unique requests", |p: &Site| p.blocked_requests),
-            ("Hidden elements", |p: &Site| p.hidden_elements),
+            ("Ad requests", |p| Some(p.blocked_ads)),
+            ("Tracker requests", |p| Some(p.blocked_trackers)),
+            ("Hidden elements", |p| p.hidden_elements),
         ] {
+            if label == "Hidden elements" {
+                separator(ui);
+            }
             let s = requests.clone();
-            ui.row(style! {align:Align::Center,gap:8}, |ui| {
+            ui.row(style! {align:Align::Center,gap:8,min_height:29}, |ui| {
                 ui.text(move || label.into())
                     .style(|| style! {font_size:13,grow:1});
-                ui.text(move || read(s.get().page()).map_or_else(|| "—".into(), |n| n.to_string()));
+                ui.text(move || read(s.get().page()).map_or_else(|| "—".into(), |n| n.to_string()))
+                    .style(|| style! {font_size:13,font_weight:600});
             });
         }
-        let s = requests.clone();
-        note(ui, move || {
-            let m = s.get();
-            let p = m.page();
-            let overlap = p
-                .blocked_requests
-                .map(|n| p.blocked_ads - (n - p.blocked_trackers));
-            let message = match overlap {
-                Some(1) => "1 request matched both categories.".into(),
-                Some(n) => format!("{n} requests matched both categories."),
-                None => "Categories may overlap.".into(),
-            };
-            let banners = if m.banners() {
-                " Ad counts include cookie banner requests."
-            } else {
-                ""
-            };
-            format!("{message}{banners} Hidden elements are counted separately.")
-        });
-        let s = requests.clone();
-        let cap = requests.clone();
-        ui.show_when(
-            move || !cap.get().page().destinations.is_empty(),
-            move |ui| {
-                let s = s.clone();
-                ui.text(|| "Destinations".into())
-                    .style(|| style! {font_weight:600,font_size:13});
-                note(ui, move || {
-                    let m = s.get();
-                    let p = m.page();
-                    let mut total = 0u64;
-                    let mut lines = Vec::new();
-                    for d in &p.destinations {
-                        total = total.saturating_add(d.requests);
-                        let reason = match (d.ads > 0, d.trackers > 0) {
-                            (true, true) => "Ads and trackers",
-                            (true, false) => "Ads",
-                            _ => "Trackers",
-                        };
-                        lines.push(format!("{} · {reason} · {}", d.host, d.requests));
-                    }
-                    if let Some(n) = p.blocked_requests.filter(|n| *n > total) {
-                        lines.push(format!("Other destinations · {}", n - total));
-                    }
-                    lines.join("\n")
+    });
+    let s = requests.clone();
+    let has_note = requests.clone();
+    ui.show_when(
+        move || {
+            let m = has_note.get();
+            m.banners() || overlap(m.page()) != Some(0)
+        },
+        move |ui| {
+            let s = s.clone();
+            caption(ui, move || {
+                let m = s.get();
+                let mut message = match overlap(m.page()) {
+                    Some(0) => String::new(),
+                    Some(1) => "1 request matched both categories.".into(),
+                    Some(n) => format!("{n} requests matched both categories."),
+                    None => "Categories may overlap.".into(),
+                };
+                if m.banners() {
+                    message.push_str(" Ads include cookie banners.");
+                }
+                message.trim().to_owned()
+            });
+        },
+    );
+    let cap = requests.clone();
+    let rows = requests.clone();
+    ui.show_when(
+        move || !cap.get().page().destinations.is_empty(),
+        move |ui| {
+            ui.column(style! {padding_y:4}, |ui| {
+                caption(ui, || "Destinations".into())
+            });
+            let rows = rows.clone();
+            group(ui, |ui| {
+                ui.for_each_keyed(
+                    move || destination_rows(rows.get().page()),
+                    |row| row.0.clone(),
+                    |ui, row| {
+                        let host = row.clone();
+                        let count = row.clone();
+                        ui.row(style! {align:Align::Center,gap:8,padding_y:5}, |ui| {
+                            ui.column(style! {grow:1,shrink:1,min_width:0,gap:1}, |ui| {
+                                ui.text(move || host.get().0)
+                                    .style(|| style! {font_size:12});
+                                caption(ui, move || row.get().1.into());
+                            });
+                            ui.text(move || count.get().2.to_string())
+                                .style(|| style! {font_size:12,font_weight:600});
+                        });
+                    },
+                );
+            });
+        },
+    );
+    let s = requests.clone();
+    caption(ui, move || {
+        s.get().lists.as_ref().map_or_else(
+            || "List information unavailable.".into(),
+            |l| l.summary.clone(),
+        )
+    });
+}
+
+fn overlap(p: &Site) -> Option<u64> {
+    p.blocked_requests
+        .map(|n| p.blocked_ads - (n - p.blocked_trackers))
+}
+
+fn destination_rows(p: &Site) -> Vec<(String, &'static str, u64)> {
+    let mut total = 0u64;
+    let mut rows = Vec::new();
+    for d in &p.destinations {
+        total = total.saturating_add(d.requests);
+        let reason = match (d.ads > 0, d.trackers > 0) {
+            (true, true) => "Ads and trackers",
+            (true, false) => "Ads",
+            _ => "Trackers",
+        };
+        rows.push((d.host.clone(), reason, d.requests));
+    }
+    if let Some(n) = p.blocked_requests.filter(|n| *n > total) {
+        rows.push(("Other destinations".into(), "", n - total));
+    }
+    rows
+}
+
+fn repairs(ui: &mut Ui, model: &Model) {
+    let cap = model.clone();
+    let original = model.clone();
+    ui.show_when(
+        move || {
+            cap.get()
+                .page()
+                .repair
+                .as_ref()
+                .is_some_and(|r| r.original_host.is_some())
+        },
+        move |ui| {
+            let sink = ui.host_intents();
+            let original = original.clone();
+            group(ui, |ui| {
+                let label = original.clone();
+                let open = command(
+                    ui,
+                    "Open original link",
+                    Some(Icon::Link),
+                    move || send(&sink, Action::OpenOriginal),
+                    || true,
+                );
+                open.button_accessible_label(move || {
+                    let snapshot = label.get();
+                    let host = snapshot
+                        .page()
+                        .repair
+                        .as_ref()
+                        .and_then(|r| r.original_host.as_deref());
+                    host.map_or_else(
+                        || "Open original link".into(),
+                        |h| format!("Open original link, {h}, with tracking intact"),
+                    )
                 });
+                ui.column(style! {padding_y:3}, |ui| {
+                    caption(ui, move || {
+                        original
+                            .get()
+                            .page()
+                            .repair
+                            .as_ref()
+                            .and_then(|r| r.original_host.as_ref())
+                            .map_or_else(String::new, |host| {
+                                format!("Opens {host} once with tracking intact.")
+                            })
+                    });
+                });
+            });
+        },
+    );
+    caption(ui, || "This tab only".into());
+    group(ui, |ui| {
+        ui.column(style! {padding_y:6,gap:2}, |ui| {
+            switch(
+                ui,
+                "Show hidden elements",
+                model,
+                |m| m.page().repair.as_ref().is_some_and(|r| r.revealed),
+                |m| {
+                    m.page()
+                        .repair
+                        .as_ref()
+                        .is_some_and(|r| r.can_reveal || r.revealed)
+                },
+                Action::Reveal,
+            );
+            let state = model.clone();
+            caption(ui, move || match &state.get().page().repair {
+                Some(r) if r.revealed || r.can_reveal => {
+                    "Manually hidden elements stay hidden.".into()
+                }
+                _ => "Automatic hiding is unavailable.".into(),
+            });
+        });
+        separator(ui);
+        let paused = model.clone();
+        let active = model.clone();
+        let state = model.clone();
+        ui.show_when(
+            move || {
+                active
+                    .get()
+                    .page()
+                    .repair
+                    .as_ref()
+                    .is_some_and(|r| !r.ads_paused)
+            },
+            move |ui| {
+                let sink = ui.host_intents();
+                let state = state.clone();
+                command(
+                    ui,
+                    "Allow ads for one reload",
+                    None,
+                    move || send(&sink, Action::ReloadOnce),
+                    move || {
+                        state
+                            .get()
+                            .page()
+                            .repair
+                            .as_ref()
+                            .is_some_and(|r| r.can_reload)
+                    },
+                );
             },
         );
-        let s = requests.clone();
-        note(ui, move || {
-            s.get().lists.as_ref().map_or_else(
-                || "List information unavailable.".into(),
-                |l| l.summary.clone(),
-            )
+        ui.show_when(
+            move || {
+                paused
+                    .get()
+                    .page()
+                    .repair
+                    .as_ref()
+                    .is_some_and(|r| r.ads_paused)
+            },
+            |ui| {
+                let sink = ui.host_intents();
+                command(
+                    ui,
+                    "Reload with usual settings",
+                    None,
+                    move || send(&sink, Action::Reload),
+                    || true,
+                );
+            },
+        );
+        let state = model.clone();
+        ui.column(style! {padding_y:3}, |ui| {
+            caption(ui, move || match &state.get().page().repair {
+                Some(r) if r.ads_paused => "Ads allowed until you leave this page.".into(),
+                Some(r) if r.can_reload => "Trackers stay blocked.".into(),
+                _ => "Requires an eligible page with ad and tracker blocking on.".into(),
+            });
         });
-    });
-    let return_view = nav.view.clone();
-    let returning = nav.returning.clone();
-    nav.detail(ui, View::Repair, "Site not working?", move |ui| {
-        let s = model.clone();
-        note(ui, move || format!("{} · This tab only", s.get().page().host));
-        let cap = model.clone();
-        let original = model.clone();
-        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r| r.original_host.is_some()), move |ui| {
-            action(ui, "Open original link", Action::OpenOriginal);
-            let original = original.clone();
-            note(ui, move || original.get().page().repair.as_ref()
-                .and_then(|r| r.original_host.as_ref())
-                .map_or_else(String::new, |host| format!("Opens {host} once with tracking intact.")));
-        });
-        let s = model.clone();
-        let cap = model.clone();
-        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r| !r.revealed), move |ui| {
-            let s = s.clone();
-            action(ui, "Show hidden elements", Action::Reveal(true))
-                .style(move || style! {enabled:s.get().page().repair.as_ref().is_some_and(|r|r.can_reveal)});
-        });
-        let cap = model.clone();
-        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r|r.revealed), |ui| {
-            action(ui, "Restore element hiding", Action::Reveal(false));
-        });
-        note(ui, || "Shows automatic matches until you leave or reload. Your own hidden elements stay hidden.".into());
-        let s = model.clone();
-        let cap = model.clone();
-        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r|!r.ads_paused), move |ui| {
-            let s = s.clone();
-            action(ui, "Allow ads for one reload", Action::ReloadOnce)
-                .style(move || style! {enabled:s.get().page().repair.as_ref().is_some_and(|r|r.can_reload)});
-        });
-        let cap = model.clone();
-        ui.show_when(move || cap.get().page().repair.as_ref().is_some_and(|r|r.ads_paused), |ui| {
-            action(ui, "Reload with usual settings", Action::Reload);
-        });
-        let s = model.clone();
-        note(ui, move || match &s.get().page().repair {
-            Some(r) if r.ads_paused => "Ads allowed until the next navigation. Tracker settings are unchanged.".into(),
-            Some(r) if r.can_reload => "Tracker blocking stays on. The next navigation restores your settings.".into(),
-            _ => "Requires an eligible page with ad and tracker blocking on.".into(),
-        });
-        let open = open_settings.clone();
-        let back = return_view.clone();
-        let focus = returning.clone();
-        ui.button("Change site settings", move || {
-            focus.set(View::Controls);
-            open.set(true);
-            back.set(View::Overview);
-        })
-            .style(||style!{button_variant:ButtonVariant::Plain});
     });
 }
 
@@ -894,7 +1167,15 @@ fn valid_site(p: &Site) -> bool {
     unique.is_none_or(|n| valid_counts(ads, trackers, n))
 }
 
-fn surface(site: bool) -> Ui {
+#[derive(Clone, Copy, PartialEq)]
+enum Surface {
+    Privacy,
+    Page,
+    Panel,
+}
+
+fn surface(surface: Surface) -> Ui {
+    let site = surface != Surface::Privacy;
     let mut ui = Ui::new(
         "Site protection",
         "dev.quiddance.lorica",
@@ -903,14 +1184,10 @@ fn surface(site: bool) -> Ui {
     );
     let ready = signal(false);
     let view = signal(View::Overview);
-    let nav = Navigation {
-        view,
-        returning: signal(View::Overview),
-    };
     let model = Rc::new(std::cell::OnceCell::<Model>::new());
     let current = model.clone();
     let received = ready.clone();
-    let active = nav.view.clone();
+    let active = view.clone();
     ui.on_snapshot(move |bytes| {
         let next: Snapshot =
             serde_json::from_slice(bytes).map_err(|_| "Invalid protection snapshot".to_string())?;
@@ -950,6 +1227,11 @@ fn surface(site: bool) -> Ui {
         move || ready.get(),
         move |ui| {
             let state = model.get().unwrap().clone();
+            let nav = Navigation {
+                panel: (surface == Surface::Panel).then(|| state.clone()),
+                view: view.clone(),
+                returning: signal(View::Overview),
+            };
             ui.column(style! {gap:if site { 6 } else { 0 }}, |ui| {
                 if site {
                     site_controls(ui, state.clone(), nav.clone());
@@ -973,9 +1255,16 @@ fn surface(site: bool) -> Ui {
 
 /// Mount in the host's Privacy group. The host supplies its exception editor.
 pub fn privacy() -> Ui {
-    surface(false)
+    surface(Surface::Privacy)
 }
 /// Mount under the host's current document title and dispose on navigation.
 pub fn page() -> Ui {
-    surface(true)
+    surface(Surface::Page)
+}
+
+/// A complete document panel with its own host title and Back control.
+/// Handle `Action::Back` by returning to the calling menu. Nested views
+/// navigate locally. Dispose the panel when the document changes.
+pub fn page_panel() -> Ui {
+    surface(Surface::Panel)
 }

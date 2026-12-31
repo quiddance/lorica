@@ -114,16 +114,19 @@ The host owns HTTPS, timeouts, cancellation and signing infrastructure. Use a fi
 
 ## Embed controls
 
-The separate [lorica-ui](ui) crate builds two native [Eidos](https://github.com/quiddance/eidos) views. The filter engine has no UI dependency. The pinned Eidos revision has no declared license. Confirm your rights to distribute Eidos separately.
+The separate [lorica-ui](ui) crate provides native [Eidos](https://github.com/quiddance/eidos) controls for settings and individual pages. The filter engine has no UI dependency. The pinned Eidos revision has no declared license. Confirm your rights to distribute Eidos separately.
 
 * Mount `lorica_ui::privacy()` once inside an existing settings group. Provide an exception editor when the user selects **Site exceptions**.
-* Mount `lorica_ui::page()` under the current site name. Dispose it on dismissal or a change of document, even on the same host.
+* For a dedicated view, mount `lorica_ui::page_panel()` when someone opens **Site protection**. The component draws its own Back control, title and host. **Blocked requests** and **Site not working?** open inside the panel. Back returns to the site overview first. Handle `Action::Back` (`{"op":"back"}`) by returning to the calling menu.
+* If your host already displays the site name and handles navigation, keep using `lorica_ui::page()`. This version never sends `Back`.
+
+Dispose either page view on dismissal or a change of document, even on the same host. Hosts that match every `Action` variant must add a case for `Back`.
 
 Use the same Eidos runtime for the view and its host. Send a JSON [Snapshot](ui/src/lib.rs) after mounting and after every accepted or rejected action. Handle the tagged `Action` on the UI thread against the original document. Keep addresses, history, persistence and network access in the browser. Omit the unique total if the engine reports only category counts. Set optional capabilities only when implemented.
 
 The request view reports category overlap separately from automatic hiding. Send at most twelve destination host summaries with no paths, queries or credentials. Update the optional hidden count while `Inspect(true)` is active. Stop on Back, dismissal or document replacement. An unavailable count appears as a dash.
 
-For built-in site repairs, set `canRepair` and supply `repair`. Handle `Reveal` only for the current document’s automatic styles and `ReloadOnce` only for a safe, explicit reload with tracker blocking still active. The host must recheck eligibility at execution and expire temporary changes on navigation. Neither action saves a site exception.
+For built-in site repairs, set `canRepair` and supply `repair`. The **Show hidden elements** switch reflects the confirmed `revealed` state. Handle `Reveal` only for the current document’s automatic styles and `ReloadOnce` only for a safe, explicit reload with tracker blocking still active. The host must recheck eligibility at execution and expire temporary changes on navigation. Neither action saves a site exception.
 
 Run `cargo test --locked --manifest-path ui/Cargo.toml` to exercise both surfaces with synthetic data.
 

@@ -210,3 +210,26 @@ fn protects_fragment_flows_and_sensitive_sources() {
         );
     }
 }
+
+#[test]
+fn upgrades_only_canonical_http_documents_without_uploads() {
+    use lorica::navigation::should_upgrade;
+    let url = "http://shop.example.com:8443/a?x=%23#id";
+    assert!(should_upgrade(url, "GET", true, false));
+    assert!(!should_upgrade(url, "POST", true, false));
+    assert!(!should_upgrade(url, "GET", true, true));
+    assert!(!should_upgrade(url, "GET", false, false));
+    for excluded in [
+        "http://localhost/",
+        "http://a.localhost/",
+        "http://camera.local/",
+        "http://127.0.0.1/",
+        "http://[::1]/",
+        "http://login@shop.example.com/",
+        "http://shop.example.com/%xx",
+        "file:///example",
+        "https://example.com/",
+    ] {
+        assert!(!should_upgrade(excluded, "GET", true, false));
+    }
+}

@@ -19,7 +19,39 @@ pub struct Snapshot {
     #[serde(default)]
     pub packs: Option<Packs>,
     pub site: Option<Site>,
+    /// Omit for hosts without a profile-backed permission store.
+    pub permissions: Option<Permissions>,
     pub error: Option<String>,
+}
+
+/// Effective values for the current profile or site. None omits an unsupported
+/// or managed control. The host enforces scope and confirms every change.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Permissions {
+    pub third_party_cookies: Option<bool>,
+    pub site_cookies: Option<bool>,
+    pub scripts: Option<bool>,
+    pub upgrade: Option<bool>,
+    /// The domain whose cookies and storage will be cleared, including subdomains.
+    pub domain: Option<String>,
+    pub forget: Option<bool>,
+    #[serde(default)]
+    pub custom: bool,
+    #[serde(default)]
+    pub failed: bool,
+}
+
+impl Permissions {
+    fn valid(&self, site: bool) -> bool {
+        self.domain.is_some() == self.forget.is_some()
+            && self.domain.as_deref().is_none_or(valid_host)
+            && if site {
+                self.third_party_cookies.is_none()
+            } else {
+                self.forget.is_none() && self.site_cookies.is_none() && !self.custom
+            }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -97,6 +129,12 @@ pub struct Destination {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "value", rename_all = "camelCase")]
 pub enum Action {
+    ThirdPartyCookies(bool),
+    SiteCookies(bool),
+    Scripts(bool),
+    Upgrade(bool),
+    Forget(bool),
+    Inherit,
     Ads(bool),
     Trackers(bool),
     Hiding(bool),
@@ -180,6 +218,7 @@ fn switch(
 enum View {
     Overview,
     Level,
+    Permissions,
     Lists,
     Requests,
     Controls,
@@ -500,6 +539,52 @@ fn level(s: &Snapshot) -> &'static str {
     }
 }
 
+fn permissions(ui: &mut Ui, model: &Model, site: bool) {
+    let source = model.clone();
+    let state = model.clone();
+    ui.show_when(move || source.get().permissions.is_some(), move |ui| {
+        let mut toggle = |title, field: fn(&Permissions) -> Option<bool>, intent: fn(bool) -> Action| {
+            let model = state.clone();
+            let read = move |s: &Snapshot| s.permissions.as_ref().and_then(field);
+            let cap = model.clone();
+            ui.show_when(move || read(&cap.get()).is_some(), move |ui| {
+                switch(ui, title, &model, move |s| read(s).unwrap_or(false), move |s| read(s).is_some(), intent);
+            });
+        };
+        if site {
+            toggle("Block site cookies", |p| p.site_cookies, Action::SiteCookies);
+        } else {
+            toggle("Block third-party cookies", |p| p.third_party_cookies, Action::ThirdPartyCookies);
+        }
+        toggle("Block JavaScript", |p| p.scripts, Action::Scripts);
+        toggle("Upgrade to HTTPS", |p| p.upgrade, Action::Upgrade);
+        if site {
+            let cap = state.clone();
+            ui.show_when(move || cap.get().permissions.as_ref().is_some_and(|p| p.custom), |ui| {
+                action(ui, "Reset permissions", Action::Inherit)
+                    .style(|| style! {button_variant:ButtonVariant::Plain});
+            });
+            let cap = state.clone();
+            let model = state.clone();
+            ui.show_when(move || cap.get().permissions.as_ref().is_some_and(|p| p.forget.is_some()), move |ui| {
+                separator(ui);
+                switch(ui, "Forget when closed", &model,
+                    |s| s.permissions.as_ref().and_then(|p| p.forget).unwrap_or(false),
+                    |s| s.permissions.as_ref().is_some_and(|p| p.forget.is_some()), Action::Forget);
+                let note = model.clone();
+                caption(ui, move || {
+                    let data = note.get();
+                    let Some(p) = &data.permissions else { return String::new() };
+                    if p.failed {
+                        return "Some site data couldn’t be cleared.".into();
+                    }
+                    format!("Clears cookies and storage for {} and its subdomains after the last tab closes. You may be signed out.", p.domain.as_deref().unwrap_or_default())
+                });
+            });
+        }
+    });
+}
+
 fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     let state = model.clone();
     let overview = nav.clone();
@@ -520,6 +605,16 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         .map_or_else(|| "Unavailable".into(), |l| format!("{}  ›", l.summary))
                 });
                 let s = state.clone();
+                let controls = overview.clone();
+                let cap = state.clone();
+                ui.show_when(
+                    move || cap.get().permissions.is_some(),
+                    move |ui| {
+                        controls.row(ui, View::Permissions, "Site permissions", || {
+                            "This profile  ›".into()
+                        });
+                    },
+                );
                 let sink = ui.host_intents();
                 link(
                     ui,
@@ -530,6 +625,14 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
             });
         },
     );
+    let state = model.clone();
+    nav.detail(ui, View::Permissions, "Site permissions", move |ui| {
+        separator(ui);
+        permissions(ui, &state, false);
+        caption(ui, || {
+            "Defaults for this profile. Reload open pages after changes.".into()
+        });
+    });
     let state = model.clone();
     nav.detail(ui, View::Level, "Protection level", move |ui| {
         separator(ui);
@@ -715,6 +818,15 @@ fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
                     });
                     action(ui, "Reload page", Action::Reload).style(|| style! {grow:1});
                 });
+                let cap = state.clone();
+                ui.show_when(
+                    move || cap.get().permissions.is_some(),
+                    |ui| {
+                        separator(ui);
+                        caption(ui, || "This profile".into());
+                    },
+                );
+                permissions(ui, &state, true);
             });
         },
     );
@@ -783,7 +895,12 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         move || {
                             let m = s.get();
                             let p = m.page();
-                            let status = if p.allow_ads || p.allow_trackers {
+                            let status = if p.allow_ads
+                                || p.allow_trackers
+                                || m.permissions
+                                    .as_ref()
+                                    .is_some_and(|v| v.custom || v.forget == Some(true))
+                            {
                                 "Custom"
                             } else {
                                 "Default"
@@ -1198,6 +1315,7 @@ fn surface(surface: Surface) -> Ui {
                 .lists
                 .as_ref()
                 .is_some_and(|l| l.summary.contains('\0') || l.details.contains('\0'))
+            || next.permissions.as_ref().is_some_and(|p| !p.valid(site))
             || next.site.is_some() != site
             || next.site.as_ref().is_some_and(|p| !valid_site(p))
         {

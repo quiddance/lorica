@@ -124,6 +124,17 @@ Dispose either page view on dismissal or a change of document, even on the same 
 
 Use the same Eidos runtime for the view and its host. Send a JSON [Snapshot](ui/src/lib.rs) after mounting and after every accepted or rejected action. Handle the tagged `Action` on the UI thread against the original document. Keep addresses, history, persistence and network access in the browser. Omit the unique total if the engine reports only category counts. Set optional capabilities only when implemented.
 
+### Site permissions
+
+Supply an optional `permissions` object to show profile defaults in **Site permissions** or effective values inside **Site controls**. Omit unavailable fields. Existing JSON hosts can omit the whole object. Rust hosts constructing snapshots add `permissions: None` and handle the new [actions](ui/src/lib.rs).
+
+* `thirdPartyCookies` blocks third-party cookies for a profile. `siteCookies` blocks cookies for the current origin. Both are independent of banner filtering.
+* `scripts` blocks page JavaScript. `upgrade` asks for additional HTTPS upgrades. With the `navigation` feature, call `navigation::should_upgrade` on eligible initial requests after resolving the destination’s policy. Change only the scheme in the browser and preserve certificate checks.
+* Set `custom` when a site has permission overrides. `Inherit` restores inherited permissions without changing ads or forgetting.
+* Send `forget` only for a site with an explicit `domain` and a host that can clear that domain and its subdomains in the correct profile. Wait for the last live page to leave, coordinate concurrent visits and report incomplete removal with `failed`.
+
+The host applies these intents using native browser settings. Validate each against the original profile and document. An ad exception must never weaken a permission.
+
 The request view reports category overlap separately from automatic hiding. Send at most twelve destination host summaries with no paths, queries or credentials. Update the optional hidden count while `Inspect(true)` is active. Stop on Back, dismissal or document replacement. An unavailable count appears as a dash.
 
 For built-in site repairs, set `canRepair` and supply `repair`. The **Show hidden elements** switch reflects the confirmed `revealed` state. Handle `Reveal` only for the current document’s automatic styles and `ReloadOnce` only for a safe, explicit reload with tracker blocking still active. The host must recheck eligibility at execution and expire temporary changes on navigation. Neither action saves a site exception.

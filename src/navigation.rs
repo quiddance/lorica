@@ -201,3 +201,18 @@ pub fn protect(request: Navigation<'_>) -> Option<String> {
     }
     (result != request.target).then_some(result)
 }
+
+/// Eligible initial browser navigations for an additional HTTPS upgrade.
+/// Call after checking profile and destination exceptions. The browser owns
+/// the redirect and TLS checks. Do not replay an upload or fall back to HTTP.
+pub fn should_upgrade(target: &str, method: &str, top_level: bool, has_body: bool) -> bool {
+    if !top_level || method != "GET" || has_body {
+        return false;
+    }
+    web(target).is_some_and(|url| {
+        url.scheme() == "http"
+            && url.domain().is_some_and(|name| {
+                name.contains('.') && !name.ends_with(".localhost") && !name.ends_with(".local")
+            })
+    })
+}

@@ -35,6 +35,7 @@ fn snapshot() -> Snapshot {
         packs: None,
         exception_count: 2,
         site: None,
+        permissions: None,
         error: None,
     }
 }
@@ -445,5 +446,80 @@ fn panel_back_leaves_details_before_returning_to_the_host() {
     assert_eq!(event(&mut ui, "Back", None), 1);
     assert_eq!(intents(&mut ui), [Action::Back]);
     state.site.as_mut().unwrap().host = "other.example".into();
+    assert_eq!(update(&mut ui, &state), 0);
+}
+
+#[test]
+fn profile_and_site_permissions_are_independent_confirmed_controls() {
+    use lorica_ui::Permissions;
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(!contains(&ui, "Site permissions"));
+    state.permissions = Some(Permissions {
+        third_party_cookies: Some(false),
+        scripts: Some(false),
+        upgrade: Some(true),
+        ..Default::default()
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Site permissions", None), 1);
+    assert!(!contains(&ui, "Forget when closed"));
+    assert_eq!(event(&mut ui, "Block third-party cookies", Some(true)), 1);
+    assert_eq!(event(&mut ui, "Upgrade to HTTPS", Some(false)), 1);
+    assert_eq!(
+        intents(&mut ui),
+        [Action::ThirdPartyCookies(true), Action::Upgrade(false)]
+    );
+    let mut ui = App::new(lorica_ui::page_panel);
+    state.site = Some(Site {
+        host: "news.shop.example".into(),
+        allow_ads: false,
+        allow_trackers: false,
+        blocked_ads: 0,
+        blocked_trackers: 0,
+        blocked_requests: Some(0),
+        can_repair: false,
+        repair: None,
+        hidden_elements: None,
+        destinations: Vec::new(),
+    });
+
+    assert_eq!(update(&mut ui, &state), 0);
+    state.permissions = Some(Permissions {
+        site_cookies: Some(false),
+        scripts: Some(false),
+        custom: true,
+        domain: Some("shop.example".into()),
+        forget: Some(false),
+        ..Default::default()
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(!contains(&ui, "Block site cookies"));
+    assert_eq!(event(&mut ui, "Site controls", None), 1);
+    assert!(!contains(&ui, "Upgrade to HTTPS"));
+    assert_eq!(event(&mut ui, "Block site cookies", Some(true)), 1);
+    assert_eq!(event(&mut ui, "Block JavaScript", Some(true)), 1);
+    assert_eq!(event(&mut ui, "Forget when closed", Some(true)), 1);
+    assert_eq!(event(&mut ui, "Reset permissions", None), 1);
+    assert_eq!(
+        intents(&mut ui),
+        [
+            Action::SiteCookies(true),
+            Action::Scripts(true),
+            Action::Forget(true),
+            Action::Inherit
+        ]
+    );
+    state.permissions.as_mut().unwrap().failed = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "shop.example and its subdomains"));
+    assert!(contains(&ui, "signed out"));
+    assert!(contains(&ui, "couldn’t be cleared"));
+    for unrelated in ["other.example", "hop.example", ".shop.example"] {
+        state.permissions.as_mut().unwrap().domain = Some(unrelated.into());
+        assert_eq!(update(&mut ui, &state), 0);
+    }
+    state.permissions.as_mut().unwrap().domain = None;
     assert_eq!(update(&mut ui, &state), 0);
 }

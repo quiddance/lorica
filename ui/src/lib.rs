@@ -551,6 +551,7 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
     let source = model.clone();
     let state = model.clone();
     ui.show_when(move || source.get().permissions.is_some(), move |ui| {
+        ui.column(style! {gap:10,padding_y:5}, |ui| {
         let mut toggle = |title, field: fn(&Permissions) -> Option<bool>, intent: fn(bool) -> Action| {
             let model = state.clone();
             let read = move |s: &Snapshot| s.permissions.as_ref().and_then(field);
@@ -566,6 +567,7 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
         }
         toggle("Block JavaScript", |p| p.scripts, Action::Scripts);
         toggle("Upgrade to HTTPS", |p| p.upgrade, Action::Upgrade);
+        });
         if site {
             let cap = state.clone();
             ui.show_when(move || cap.get().permissions.as_ref().is_some_and(|p| p.custom), |ui| {
@@ -575,6 +577,7 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
             let cap = state.clone();
             let model = state.clone();
             ui.show_when(move || cap.get().permissions.as_ref().is_some_and(|p| p.forget.is_some()), move |ui| {
+                ui.column(style! {gap:7,padding_y:6}, |ui| {
                 separator(ui);
                 switch(ui, "Forget when closed", &model,
                     |s| s.permissions.as_ref().and_then(|p| p.forget).unwrap_or(false),
@@ -584,7 +587,8 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
                     let data = note.get();
                     let Some(p) = &data.permissions else { return String::new() };
                     let notice = if p.failed { " Some site data couldn’t be cleared." } else { "" };
-                    format!("Clears cookies and storage for {} and its subdomains when the last page closes or leaves. You may be signed out.{notice}", p.domain.as_deref().unwrap_or_default())
+                    format!("After the last page leaves, clear cookies and storage for {} and its subdomains. You may be signed out.{notice}", p.domain.as_deref().unwrap_or_default())
+                });
                 });
             });
         }
@@ -785,28 +789,72 @@ fn command(
     button
 }
 
-fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
+fn allowances(ui: &mut Ui, state: &Model) {
+    switch(
+        ui,
+        "Allow ads",
+        state,
+        |v| v.page().allow_ads,
+        |v| v.ads || v.banners(),
+        Action::AllowAds,
+    );
+    switch(
+        ui,
+        "Allow trackers",
+        state,
+        |v| v.page().allow_trackers,
+        |v| v.trackers,
+        Action::AllowTrackers,
+    );
+}
+
+fn site_settings(ui: &mut Ui, state: &Model) {
+    caption(ui, || "Across profiles".into());
+    group(ui, |ui| {
+        ui.column(style! {gap:9,padding_y:6}, |ui| {
+            allowances(ui, state);
+            let cap = state.clone();
+            ui.show_when(
+                move || cap.get().banners(),
+                |ui| {
+                    caption(ui, || "Allowing ads also allows cookie banners.".into());
+                },
+            );
+            let source = state.clone();
+            ui.show_when(
+                move || {
+                    let m = source.get();
+                    m.page().allow_ads || m.page().allow_trackers
+                },
+                |ui| {
+                    action(ui, "Use defaults", Action::Reset)
+                        .style(|| style! {button_variant:ButtonVariant::Plain});
+                },
+            );
+        });
+    });
+    let cap = state.clone();
+    let model = state.clone();
     ui.show_when(
-        move || expanded.get(),
+        move || cap.get().permissions.is_some(),
+        move |ui| {
+            ui.column(style! {gap:8}, |ui| {
+                caption(ui, || "This profile".into());
+                group(ui, |ui| permissions(ui, &model, true));
+            });
+        },
+    );
+    action(ui, "Reload page", Action::Reload);
+}
+
+fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model, panel: bool) {
+    let cap = state.clone();
+    ui.show_when(
+        move || expanded.get() && (!panel || cap.get().permissions.is_none()),
         move |ui| {
             separator(ui);
             ui.column(style! {gap:9,padding_y:9}, |ui| {
-                switch(
-                    ui,
-                    "Allow ads",
-                    &state,
-                    |v| v.page().allow_ads,
-                    |v| v.ads || v.banners(),
-                    Action::AllowAds,
-                );
-                switch(
-                    ui,
-                    "Allow trackers",
-                    &state,
-                    |v| v.page().allow_trackers,
-                    |v| v.trackers,
-                    Action::AllowTrackers,
-                );
+                allowances(ui, &state);
                 let scope = state.clone();
                 caption(ui, move || {
                     if scope.get().banners() {
@@ -894,10 +942,19 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                     let open = expanded.clone();
                     let caption = expanded.clone();
                     let s = state.clone();
+                    let route = overview.view.clone();
+                    let panel = overview.panel.is_some();
+                    let target = state.clone();
                     let controls = link(
                         ui,
                         "Site controls",
-                        move || open.update(|v| *v = !*v),
+                        move || {
+                            if panel && target.get().permissions.is_some() {
+                                route.set(View::Controls);
+                            } else {
+                                open.update(|v| *v = !*v);
+                            }
+                        },
                         move || {
                             let m = s.get();
                             let p = m.page();
@@ -911,14 +968,21 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             } else {
                                 "Default"
                             };
-                            format!("{status}  {}", if caption.get() { "⌃" } else { "⌄" })
+                            let suffix = if panel && m.permissions.is_some() {
+                                "›"
+                            } else if caption.get() {
+                                "⌃"
+                            } else {
+                                "⌄"
+                            };
+                            format!("{status}  {suffix}")
                         },
                     );
                     site_row(&controls);
                     if overview.returning.get() == View::Controls {
                         controls.request_focus();
                     }
-                    options(ui, expanded.clone(), state.clone());
+                    options(ui, expanded.clone(), state.clone(), panel);
                     let cap = state.clone();
                     let nav = overview.clone();
                     let repairs = state.clone();
@@ -974,25 +1038,35 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
             });
         },
     );
+    let settings = model.clone();
+    nav.detail(ui, View::Controls, "Site controls", move |ui| {
+        site_settings(ui, &settings);
+    });
     let requests = model.clone();
     nav.detail(ui, View::Requests, "Blocked requests", move |ui| {
         request_detail(ui, &requests)
     });
     let returning = nav.returning.clone();
     let view = nav.view.clone();
+    let panel = nav.panel.is_some();
     nav.detail(ui, View::Repair, "Site not working?", move |ui| {
         repairs(ui, &model);
         let focus = returning.clone();
         let open = open_settings.clone();
         let back = view.clone();
+        let page = model.clone();
         command(
             ui,
             "Change site settings",
             Some(Icon::Settings),
             move || {
                 focus.set(View::Controls);
-                open.set(true);
-                back.set(View::Overview);
+                if panel && page.get().permissions.is_some() {
+                    back.set(View::Controls);
+                } else {
+                    open.set(true);
+                    back.set(View::Overview);
+                }
             },
             || true,
         );

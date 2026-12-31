@@ -43,10 +43,18 @@ pub struct Permissions {
 }
 
 impl Permissions {
-    fn valid(&self, site: bool) -> bool {
+    fn valid(&self, site: Option<&Site>) -> bool {
         self.domain.is_some() == self.forget.is_some()
-            && self.domain.as_deref().is_none_or(valid_host)
-            && if site {
+            && self.domain.as_deref().is_none_or(|domain| {
+                valid_host(domain)
+                    && domain.split('.').all(|part| !part.is_empty())
+                    && site.is_some_and(|page| {
+                        page.host
+                            .strip_suffix(domain)
+                            .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+                    })
+            })
+            && if site.is_some() {
                 self.third_party_cookies.is_none()
             } else {
                 self.forget.is_none() && self.site_cookies.is_none() && !self.custom
@@ -575,10 +583,8 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
                 caption(ui, move || {
                     let data = note.get();
                     let Some(p) = &data.permissions else { return String::new() };
-                    if p.failed {
-                        return "Some site data couldn’t be cleared.".into();
-                    }
-                    format!("Clears cookies and storage for {} and its subdomains after the last tab closes. You may be signed out.", p.domain.as_deref().unwrap_or_default())
+                    let notice = if p.failed { " Some site data couldn’t be cleared." } else { "" };
+                    format!("Clears cookies and storage for {} and its subdomains when the last page closes or leaves. You may be signed out.{notice}", p.domain.as_deref().unwrap_or_default())
                 });
             });
         }
@@ -1315,7 +1321,10 @@ fn surface(surface: Surface) -> Ui {
                 .lists
                 .as_ref()
                 .is_some_and(|l| l.summary.contains('\0') || l.details.contains('\0'))
-            || next.permissions.as_ref().is_some_and(|p| !p.valid(site))
+            || next
+                .permissions
+                .as_ref()
+                .is_some_and(|p| !p.valid(next.site.as_ref()))
             || next.site.is_some() != site
             || next.site.as_ref().is_some_and(|p| !valid_site(p))
         {

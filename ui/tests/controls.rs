@@ -473,7 +473,7 @@ fn profile_and_site_permissions_are_independent_confirmed_controls() {
     );
     let mut ui = App::new(lorica_ui::page_panel);
     state.site = Some(Site {
-        host: "shop.example".into(),
+        host: "news.shop.example".into(),
         allow_ads: false,
         allow_trackers: false,
         blocked_ads: 0,
@@ -511,6 +511,15 @@ fn profile_and_site_permissions_are_independent_confirmed_controls() {
             Action::Inherit
         ]
     );
+    state.permissions.as_mut().unwrap().failed = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "shop.example and its subdomains"));
+    assert!(contains(&ui, "signed out"));
+    assert!(contains(&ui, "couldn’t be cleared"));
+    for unrelated in ["other.example", "hop.example", ".shop.example"] {
+        state.permissions.as_mut().unwrap().domain = Some(unrelated.into());
+        assert_eq!(update(&mut ui, &state), 0);
+    }
     state.permissions.as_mut().unwrap().domain = None;
     assert_eq!(update(&mut ui, &state), 0);
 }

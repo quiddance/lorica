@@ -498,6 +498,8 @@ fn profile_and_site_permissions_are_independent_confirmed_controls() {
     assert!(!contains(&ui, "Block site cookies"));
     assert_eq!(event(&mut ui, "Site controls", None), 1);
     assert!(!contains(&ui, "Upgrade to HTTPS"));
+    assert!(!contains(&ui, "Protect this site"));
+    assert!(contains(&ui, "Across profiles"));
     assert_eq!(event(&mut ui, "Block site cookies", Some(true)), 1);
     assert_eq!(event(&mut ui, "Block JavaScript", Some(true)), 1);
     assert_eq!(event(&mut ui, "Forget when closed", Some(true)), 1);
@@ -520,6 +522,10 @@ fn profile_and_site_permissions_are_independent_confirmed_controls() {
         state.permissions.as_mut().unwrap().domain = Some(unrelated.into());
         assert_eq!(update(&mut ui, &state), 0);
     }
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(contains(&ui, "Protect this site"));
+    assert!(!contains(&ui, "Forget when closed"));
+    assert!(intents(&mut ui).is_empty());
     state.permissions.as_mut().unwrap().domain = None;
     assert_eq!(update(&mut ui, &state), 0);
 }

@@ -126,7 +126,7 @@ Use the same Eidos runtime for the view and its host. Send a JSON [Snapshot](ui/
 
 ### Site permissions
 
-Supply an optional `permissions` object to show profile defaults in **Site permissions** or effective values inside **Site controls**. Omit unavailable fields. Existing JSON hosts can omit the whole object. Rust hosts constructing snapshots add `permissions: None` and handle the new [actions](ui/src/lib.rs).
+Supply an optional `permissions` object to show profile defaults in **Site permissions** or effective values inside **Site controls**. In the page panel, **Site controls** opens a separate view with ad exceptions above the profile controls. Back returns to the site overview. Omit unavailable fields. Existing JSON hosts can omit the whole object. Rust hosts constructing snapshots add `permissions: None` and handle the new [actions](ui/src/lib.rs).
 
 * `thirdPartyCookies` blocks third-party cookies for a profile. `siteCookies` blocks cookies for the current origin. Both are independent of banner filtering.
 * `scripts` blocks page JavaScript. `upgrade` asks for additional HTTPS upgrades. With the `navigation` feature, call `navigation::should_upgrade` on eligible initial requests after resolving the destination’s policy. Change only the scheme in the browser and preserve certificate checks.

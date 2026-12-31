@@ -847,9 +847,10 @@ fn site_settings(ui: &mut Ui, state: &Model) {
     action(ui, "Reload page", Action::Reload);
 }
 
-fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model) {
+fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model, panel: bool) {
+    let cap = state.clone();
     ui.show_when(
-        move || expanded.get(),
+        move || expanded.get() && (!panel || cap.get().permissions.is_none()),
         move |ui| {
             separator(ui);
             ui.column(style! {gap:9,padding_y:9}, |ui| {
@@ -981,7 +982,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                     if overview.returning.get() == View::Controls {
                         controls.request_focus();
                     }
-                    options(ui, expanded.clone(), state.clone());
+                    options(ui, expanded.clone(), state.clone(), panel);
                     let cap = state.clone();
                     let nav = overview.clone();
                     let repairs = state.clone();

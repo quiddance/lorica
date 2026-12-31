@@ -116,7 +116,7 @@ The host owns HTTPS, timeouts, cancellation and signing infrastructure. Use a fi
 
 The separate [lorica-ui](ui) crate provides native [Eidos](https://github.com/quiddance/eidos) controls for settings and individual pages. The filter engine has no UI dependency. The pinned Eidos revision has no declared license. Confirm your rights to distribute Eidos separately.
 
-* Mount `lorica_ui::privacy()` once inside an existing settings group. Provide an exception editor when the user selects **Site exceptions**.
+* Mount `lorica_ui::privacy()` once inside an existing settings group. Lorica draws the overview rows and each detail’s leading Back icon and title. Provide an exception editor when the user selects **Site exceptions**.
 * For a dedicated view, mount `lorica_ui::page_panel()` when someone opens **Site protection**. The component draws its own Back control, title and host. **Blocked requests** and **Site not working?** open inside the panel. Back returns to the site overview first. Handle `Action::Back` (`{"op":"back"}`) by returning to the calling menu.
 * If your host already displays the site name and handles navigation, keep using `lorica_ui::page()`. This version never sends `Back`.
 
@@ -126,7 +126,7 @@ Use the same Eidos runtime for the view and its host. Send a JSON [Snapshot](ui/
 
 ### Site permissions
 
-Supply an optional `permissions` object to show profile defaults in **Site permissions** or effective values inside **Site controls**. In the page panel, **Site controls** opens a separate view with ad exceptions above the profile controls. Back returns to the site overview. Omit unavailable fields. Existing JSON hosts can omit the whole object. Rust hosts constructing snapshots add `permissions: None` and handle the new [actions](ui/src/lib.rs).
+Supply an optional `permissions` object to show profile defaults in **Site permissions** or effective values inside **Site controls**. In the page panel, **Site controls** opens a separate view with ad exceptions above the profile controls. Back returns to the site overview. The profile view pairs each supported switch with a short explanation. Omit unavailable fields. Removing the last profile control returns to the overview. Existing JSON hosts can omit the whole object. Rust hosts constructing snapshots add `permissions: None` and handle the new [actions](ui/src/lib.rs).
 
 * `thirdPartyCookies` blocks third-party cookies for a profile. `siteCookies` blocks cookies for the current origin. Both are independent of banner filtering.
 * `scripts` blocks page JavaScript. `upgrade` asks for additional HTTPS upgrades. With the `navigation` feature, call `navigation::should_upgrade` on eligible initial requests after resolving the destination’s policy. Change only the scheme in the browser and preserve certificate checks.

@@ -758,13 +758,6 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             let m = status.get();
                             if !(m.ads || m.trackers || m.banners()) {
                                 "Off in Privacy settings".into()
-                            } else if m
-                                .page()
-                                .repair
-                                .as_ref()
-                                .is_some_and(|r| r.ads_paused || r.revealed)
-                            {
-                                "Temporary repair active".into()
                             } else {
                                 "Applies across profiles".into()
                             }
@@ -805,6 +798,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                     options(ui, expanded.clone(), state.clone());
                     let cap = state.clone();
                     let nav = overview.clone();
+                    let repairs = state.clone();
                     let local = state.clone();
                     ui.show_when(
                         move || {
@@ -813,7 +807,19 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         },
                         move |ui| {
                             separator(ui);
-                            nav.row(ui, View::Repair, "Site not working?", || "›".into());
+                            let status = repairs.clone();
+                            nav.row(ui, View::Repair, "Site not working?", move || {
+                                let m = status.get();
+                                if m.page()
+                                    .repair
+                                    .as_ref()
+                                    .is_some_and(|r| r.ads_paused || r.revealed)
+                                {
+                                    "Repair active  ›".into()
+                                } else {
+                                    "›".into()
+                                }
+                            });
                         },
                     );
                     ui.show_when(

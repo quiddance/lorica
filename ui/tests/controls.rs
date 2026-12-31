@@ -230,6 +230,15 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     assert_eq!(event(&mut ui, "Site not working?", None), 1);
     assert_eq!(event(&mut ui, "Change site settings", None), 1);
     assert!(contains(&ui, "Allow trackers"));
+    assert!(contains(&ui, "Applies across profiles"));
+    assert!(contains(&ui, "Repair active"));
+    let repair = state.site.as_mut().unwrap().repair.as_mut().unwrap();
+    repair.revealed = false;
+    repair.ads_paused = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Applies across profiles"));
+    assert!(contains(&ui, "Repair active"));
+    assert!(intents(&mut ui).is_empty());
     assert_eq!(event(&mut ui, "Site not working?", None), 1);
     state.site.as_mut().unwrap().can_repair = false;
     assert_eq!(update(&mut ui, &state), 1);

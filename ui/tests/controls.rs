@@ -148,7 +148,7 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     assert!(
         ui.inspect()
             .iter()
-            .any(|n| n.label == "Site controls, Uses defaults, expanded")
+            .any(|n| n.label == "Site controls, Default, expanded")
     );
     assert_eq!(event(&mut ui, "Allow ads", Some(true)), 1);
     assert_eq!(intents(&mut ui), [Action::AllowAds(true)]);
@@ -156,8 +156,11 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     assert_eq!(intents(&mut ui), [Action::Inspect(true)]);
     assert!(contains(&ui, "1 request matched both"));
     assert!(contains(&ui, "12"));
-    assert!(contains(&ui, "ad.example · Ads and trackers · 2"));
-    assert!(contains(&ui, "Other destinations · 3"));
+    assert!(contains(&ui, "ad.example"));
+    assert!(contains(&ui, "Ads and trackers"));
+    assert!(ui.inspect().iter().any(|n| n.text == "2"));
+    assert!(contains(&ui, "Other destinations"));
+    assert!(ui.inspect().iter().any(|n| n.text == "3"));
     let mut bad = state.clone();
     bad.site.as_mut().unwrap().destinations[0].host = "ad.example/t?key".into();
     assert_eq!(update(&mut ui, &bad), 0);
@@ -170,7 +173,8 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     page.destinations[0].ads = 0;
     page.destinations.push(page.destinations[0].clone());
     assert_eq!(update(&mut ui, &bad), 0);
-    assert!(contains(&ui, "Other destinations · 3"));
+    assert!(contains(&ui, "Other destinations"));
+    assert!(ui.inspect().iter().any(|n| n.text == "3"));
     assert_eq!(event(&mut ui, "Back", None), 1);
     assert_eq!(intents(&mut ui), [Action::Inspect(false)]);
     assert!(contains(&ui, "Allow ads"));
@@ -205,7 +209,7 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     reject_invalid(&mut ui);
     assert!(intents(&mut ui).is_empty());
     assert_eq!(event(&mut ui, "Allow ads for one reload", None), 0);
-    assert_eq!(event(&mut ui, "Show hidden elements", None), 1);
+    assert_eq!(event(&mut ui, "Show hidden elements", Some(true)), 1);
     assert_eq!(intents(&mut ui), [Action::Reveal(true)]);
     let repair = state.site.as_mut().unwrap().repair.as_mut().unwrap();
     repair.revealed = true;
@@ -215,7 +219,7 @@ fn page_does_not_sum_categories_or_retarget_queued_actions() {
     assert_eq!(update(&mut ui, &state), 1);
     assert_eq!(event(&mut ui, "Open original link", None), 1);
     assert_eq!(intents(&mut ui), [Action::OpenOriginal]);
-    assert_eq!(event(&mut ui, "Restore element hiding", None), 1);
+    assert_eq!(event(&mut ui, "Show hidden elements", Some(false)), 1);
     assert_eq!(event(&mut ui, "Allow ads for one reload", None), 1);
     assert_eq!(
         intents(&mut ui),
@@ -402,4 +406,35 @@ fn expanded_catalog_preserves_selection_and_skips_unavailable_sources() {
     event(&mut app, "Regional lists", None);
     assert!(!contains(&app, "EasyList Dutch") && contains(&app, "Block cookie banners"));
     assert!(intents(&mut app).is_empty());
+}
+
+#[test]
+fn panel_back_leaves_details_before_returning_to_the_host() {
+    let mut ui = App::new(lorica_ui::page_panel);
+    let mut state = snapshot();
+    state.site = Some(Site {
+        host: "shop.example".into(),
+        allow_ads: false,
+        allow_trackers: false,
+        blocked_ads: 0,
+        blocked_trackers: 0,
+        blocked_requests: Some(0),
+        can_repair: false,
+        repair: None,
+        hidden_elements: None,
+        destinations: Vec::new(),
+    });
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "shop.example"));
+    assert_eq!(event(&mut ui, "Blocked requests", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Inspect(true)]);
+    assert!(!contains(&ui, "matched both"));
+    assert!(contains(&ui, "shop.example"));
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Inspect(false)]);
+    assert!(contains(&ui, "Protect this site"));
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert_eq!(intents(&mut ui), [Action::Back]);
+    state.site.as_mut().unwrap().host = "other.example".into();
+    assert_eq!(update(&mut ui, &state), 0);
 }

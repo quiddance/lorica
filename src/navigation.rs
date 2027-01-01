@@ -31,7 +31,7 @@ pub struct Navigation<'a> {
 
 const CLICKS: &[&str] = &["fbclid", "gclid", "dclid", "msclkid", "ttclid", "twclid"];
 
-fn web(raw: &str) -> Option<Url> {
+pub(crate) fn web(raw: &str) -> Option<Url> {
     if raw.len() > 8192 || !raw.bytes().all(|b| b.is_ascii_graphic() && b != b'\\') {
         return None;
     }
@@ -54,7 +54,7 @@ fn web(raw: &str) -> Option<Url> {
     Some(url)
 }
 
-fn site(url: &Url) -> Option<&str> {
+pub(crate) fn site(url: &Url) -> Option<&str> {
     let host = url.domain()?;
     let domain = addr::parse_domain_name(host).ok()?;
     // Reserved test names are also useful to hosts running isolated fixtures.

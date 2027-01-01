@@ -83,6 +83,15 @@ The first redirect catalog recognizes only the HTTPS root of `out.reddit.com` wi
 
 Always recheck site permissions for the source, wrapper and proposed destination. Keep browser security checks, referrer policy and profile routing in force. Exclude forms, downloads, history, retries and server redirects from `user_link`. Never send a URL to the component. Set `repair.originalHost` to the original hostname only when the current document supports a one-shot retry. Consume `OpenOriginal` after validating the document again. Discard the original on navigation and keep it out of telemetry.
 
+## Evaluate advanced protections
+
+Enable the optional `advanced` feature for two independent, off-by-default experiments.
+
+- After ordinary matching allows a request, pass the visited page, initiator and the current hop’s trusted DNS names to [AliasRequest](src/advanced.rs). Lorica considers up to eight names including the requested host. Only same-site requests with a cross-site alias qualify. Keep the original request’s category gates and selected regional lists. Skip the recheck if host settings change in flight. An ad engine that mixes EasyList Cookie into its rules is ineligible for alias ad checks. Use the result once for that hop. Never follow an alias as a URL or start another lookup. Response-time checks can stop delivery, but the server may already have received data.
+- [GraphicsCapabilities](src/advanced.rs) permits withholding `WEBGL_debug_renderer_info` only when explicitly requested and supported for both documents and worker canvases. The engine must enforce this during enumeration and lookup in every context. This reduces one source of hardware information and makes no determination about tracking intent.
+
+Run `cargo test --locked --features advanced --test advanced` for synthetic chains, exceptions, context boundaries and partial capabilities.
+
 ## Resolve site selectors
 
 Enable the optional `cosmetic` feature to ask the same snapshot which elements to hide. The default build only checks network requests.

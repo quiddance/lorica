@@ -10,6 +10,7 @@ publish = false
 
 [features]
 navigation = ["dep:addr", "dep:url"]
+advanced = ["navigation"]
 cosmetic = ["adblock/css-validation", "dep:addr", "dep:url"]
 
 [dependencies]

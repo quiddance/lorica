@@ -95,6 +95,8 @@ impl Filter {
         Self::new(Snapshot {
             revision: 0,
             signature: None,
+            #[cfg(feature = "advanced")]
+            includes_cookie_list: false,
             ads: Engine::default(),
             trackers: Engine::default(),
             #[cfg(feature = "cosmetic")]

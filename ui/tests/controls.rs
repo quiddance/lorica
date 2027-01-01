@@ -36,6 +36,7 @@ fn snapshot() -> Snapshot {
         exception_count: 2,
         site: None,
         permissions: None,
+        advanced: None,
         error: None,
     }
 }
@@ -436,6 +437,13 @@ fn panel_back_leaves_details_before_returning_to_the_host() {
     });
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "shop.example"));
+    state.advanced = Some(Default::default());
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Advanced protection", None), 1);
+    assert!(contains(&ui, "All sites"));
+    assert!(!contains(&ui, "shop.example"));
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(intents(&mut ui).is_empty());
     assert_eq!(event(&mut ui, "Blocked requests", None), 1);
     assert_eq!(intents(&mut ui), [Action::Inspect(true)]);
     assert!(!contains(&ui, "matched both"));
@@ -601,4 +609,49 @@ fn losing_the_last_permission_returns_to_the_overview() {
         assert!(!contains(&ui, "Upgrade to HTTPS"));
         assert!(intents(&mut ui).is_empty());
     }
+}
+
+#[test]
+fn advanced_controls_wait_for_confirmation_and_follow_capabilities() {
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut state = snapshot();
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(!contains(&ui, "Advanced protection"));
+    state.advanced = Some(Default::default());
+    assert_eq!(update(&mut ui, &state), 1);
+    assert_eq!(event(&mut ui, "Advanced protection", None), 1);
+    assert_eq!(event(&mut ui, "DNS alias filtering", Some(true)), 1);
+    assert_eq!(event(&mut ui, "Fingerprint protection", Some(true)), 1);
+    assert_eq!(
+        intents(&mut ui),
+        [Action::DnsAliases(true), Action::ReduceWebgl(true)]
+    );
+    assert!(!contains(&ui, "Restart to turn on"));
+    state.advanced.as_mut().unwrap().reduce_webgl = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Restart to turn on"));
+    assert_eq!(event(&mut ui, "Back", None), 1);
+    assert!(contains(&ui, "Restart pending"));
+    assert_eq!(event(&mut ui, "Advanced protection", None), 1);
+    state.advanced.as_mut().unwrap().webgl_active = true;
+    state.advanced.as_mut().unwrap().reduce_webgl = false;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Restart to turn off"));
+    let advanced = state.advanced.as_mut().unwrap();
+    advanced.webgl_forced = true;
+    advanced.dns_forced = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Managed. Restart to turn off."));
+    event(&mut ui, "DNS alias filtering", Some(true));
+    event(&mut ui, "Fingerprint protection", Some(true));
+    assert!(intents(&mut ui).is_empty());
+    let advanced = state.advanced.as_mut().unwrap();
+    advanced.webgl_active = false;
+    advanced.reduce_webgl = true;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Managed. Restart to turn on."));
+    state.advanced = None;
+    assert_eq!(update(&mut ui, &state), 1);
+    assert!(contains(&ui, "Site exceptions"));
+    assert!(intents(&mut ui).is_empty());
 }

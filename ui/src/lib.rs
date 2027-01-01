@@ -712,6 +712,8 @@ fn advanced_controls(ui: &mut Ui, model: &Model) {
             return String::new();
         };
         let status = match (a.webgl_forced, a.webgl_active, a.reduce_webgl) {
+            (true, true, false) => "Managed. Restart to turn off.",
+            (true, false, true) => "Managed. Restart to turn on.",
             (true, _, _) => "Managed.",
             (_, true, false) => "Restart to turn off.",
             (_, false, true) => "Restart to turn on.",

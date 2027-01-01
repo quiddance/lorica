@@ -11,6 +11,8 @@ use std::{
     sync::{Arc, Mutex, RwLock},
 };
 
+#[cfg(feature = "advanced")]
+pub mod advanced;
 #[cfg(feature = "cosmetic")]
 pub mod cosmetic;
 #[cfg(feature = "navigation")]
@@ -103,6 +105,8 @@ impl Categories {
 pub struct Snapshot {
     revision: u64,
     signature: Option<ed25519_dalek::Signature>,
+    #[cfg(feature = "advanced")]
+    includes_cookie_list: bool,
     ads: Engine,
     trackers: Engine,
     #[cfg(feature = "cosmetic")]
@@ -158,6 +162,8 @@ impl Snapshot {
             cosmetic,
             revision: 0,
             signature: None,
+            #[cfg(feature = "advanced")]
+            includes_cookie_list: ids.contains(EASYLIST_COOKIE.id),
             ads: Engine::new_with_filter_set(ads),
             trackers: Engine::new_with_filter_set(trackers),
         })

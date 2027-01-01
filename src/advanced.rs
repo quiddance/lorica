@@ -131,3 +131,14 @@ impl GraphicsCapabilities {
         requested && self.documents_and_frames && self.worker_canvases
     }
 }
+
+/// Canonical top-level origin supplied by a browser, never the requesting
+/// subframe's URL. Decline opaque origins and unknown registries instead of
+/// grouping unrelated sites under a shared fallback key.
+pub fn schemeful_site(origin: &str) -> Option<String> {
+    let url = web(origin)?;
+    if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return None;
+    }
+    Some(format!("{}://{}", url.scheme(), site(&url)?))
+}

@@ -17,7 +17,7 @@
 
 <p align="center">
   <a href="#check-a-request">Quick start</a> &nbsp;·&nbsp;
-  <a href="examples/filter.rs">Example</a> &nbsp;·&nbsp;
+  <a href="sdk">Browser SDK</a> &nbsp;·&nbsp;
   <a href="LISTS.md">Filter lists</a> &nbsp;·&nbsp;
   <a href="#resolve-site-selectors">Selectors</a> &nbsp;·&nbsp;
   <a href="#update-lists">Updates</a> &nbsp;·&nbsp;
@@ -30,6 +30,8 @@
 Lorica tells a browser whether a request matches an ad rule, a tracker rule or both. A browser can allow ads on a site while continuing to block trackers. Requests stay on the device.
 
 The browser supplies its own lists and decides when to check a request. Lorica groups rules by category, verifies signed updates and switches readers to a complete revision. Existing readers can finish with the rules they started with.
+
+Use the [Rust browser SDK](sdk) to integrate the list worker, native bindings and fingerprint protections. A standalone [test host](sdk/tests/host.rs) exercises the SDK without a browser, UI framework or network. The [Chromium adapters](sdk/chromium) are optional.
 
 ## Check a request
 
@@ -166,6 +168,6 @@ cargo fmt --check
 
 ## Scope and license
 
-Lorica handles network decisions, optional navigation cleanup and selector matching. Page styling, script injection, consent, site preferences and request interception belong to the host or a separate integration.
+Lorica provides the Rust engine, a browser SDK and optional Chromium and Eidos integrations. The browser supplies trusted context, persists preferences and connects native enforcement hooks.
 
 Lorica is licensed under [Apache 2.0](LICENSE). It uses [Brave’s adblock-rust](https://github.com/brave/adblock-rust) under MPL 2.0. The [source catalog](LISTS.md) describes external filter lists and their attribution. The [signed base channel](LISTS.md#production-base-channel) distributes EasyList and EasyPrivacy separately from the crate.

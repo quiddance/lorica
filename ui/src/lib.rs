@@ -21,7 +21,32 @@ pub struct Snapshot {
     pub site: Option<Site>,
     /// Omit for hosts without a profile-backed permission store.
     pub permissions: Option<Permissions>,
+    /// Omit unless both browser-wide controls are available.
+    pub advanced: Option<Advanced>,
     pub error: Option<String>,
+}
+
+/// Browser-wide choices. Keep the running session distinct from the saved
+/// choice so undoing a pending restart always restores the effective state.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Advanced {
+    pub dns_aliases: bool,
+    pub dns_forced: bool,
+    pub reduce_webgl: bool,
+    pub webgl_active: bool,
+    pub webgl_forced: bool,
+}
+
+impl Advanced {
+    fn summary(&self) -> &'static str {
+        match (self.dns_aliases, self.webgl_active) {
+            _ if self.webgl_active != self.reduce_webgl => "Restart pending",
+            (false, false) => "Off",
+            (true, true) => "Both on",
+            _ => "1 on",
+        }
+    }
 }
 
 /// Effective values for the current profile or site. None omits an unsupported
@@ -141,6 +166,8 @@ pub struct Destination {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "value", rename_all = "camelCase")]
 pub enum Action {
+    DnsAliases(bool),
+    ReduceWebgl(bool),
     ThirdPartyCookies(bool),
     SiteCookies(bool),
     Scripts(bool),
@@ -246,6 +273,7 @@ fn switch_row(
 #[derive(Clone, Copy, PartialEq)]
 enum View {
     Overview,
+    Advanced,
     Level,
     Permissions,
     Lists,
@@ -349,7 +377,13 @@ impl Navigation {
                             caption(ui, || "This profile".into());
                         });
                     } else {
-                        panel_heading(ui, title, nav.panel.clone(), leave).request_focus();
+                        panel_heading(
+                            ui,
+                            title,
+                            nav.panel.clone().filter(|_| target != View::Advanced),
+                            leave,
+                        )
+                        .request_focus();
                     }
                     content(ui);
                 });
@@ -621,6 +655,72 @@ fn permissions(ui: &mut Ui, model: &Model, site: bool) {
     });
 }
 
+fn advanced_row(ui: &mut Ui, model: &Model, navigation: &Navigation) {
+    let available = model.clone();
+    let state = model.clone();
+    let nav = navigation.clone();
+    ui.show_when(
+        move || available.get().advanced.is_some(),
+        move |ui| {
+            separator(ui);
+            let current = state.clone();
+            nav.row(ui, View::Advanced, "Advanced protection", move || {
+                current
+                    .get()
+                    .advanced
+                    .as_ref()
+                    .map_or_else(String::new, |a| format!("{}  ›", a.summary()))
+            });
+        },
+    );
+}
+
+fn advanced_controls(ui: &mut Ui, model: &Model) {
+    caption(ui, || {
+        "All sites and profiles, including private windows".into()
+    });
+    switch(
+        ui,
+        "DNS alias filtering",
+        model,
+        |s| s.advanced.as_ref().is_some_and(|a| a.dns_aliases),
+        |s| s.advanced.as_ref().is_some_and(|a| !a.dns_forced),
+        Action::DnsAliases,
+    );
+    let dns = model.clone();
+    caption(ui, move || {
+        let prefix = if dns.get().advanced.as_ref().is_some_and(|a| a.dns_forced) {
+            "Managed. "
+        } else {
+            ""
+        };
+        format!("{prefix}Checks available aliases against your filters after the first connection.")
+    });
+    separator(ui);
+    switch(
+        ui,
+        "Fingerprint protection",
+        model,
+        |s| s.advanced.as_ref().is_some_and(|a| a.reduce_webgl),
+        |s| s.advanced.as_ref().is_some_and(|a| !a.webgl_forced),
+        Action::ReduceWebgl,
+    );
+    let graphics = model.clone();
+    caption(ui, move || {
+        let state = graphics.get();
+        let Some(a) = &state.advanced else {
+            return String::new();
+        };
+        let status = match (a.webgl_forced, a.webgl_active, a.reduce_webgl) {
+            (true, _, _) => "Managed.",
+            (_, true, false) => "Restart to turn off.",
+            (_, false, true) => "Restart to turn on.",
+            _ => "Changes require a restart.",
+        };
+        format!("Hides WebGL graphics card details. {status}")
+    });
+}
+
 fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
     let state = model.clone();
     let overview = nav.clone();
@@ -658,6 +758,7 @@ fn privacy_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         });
                     },
                 );
+                advanced_row(ui, &state, &overview);
                 separator(ui);
                 let sink = ui.host_intents();
                 link(
@@ -1002,6 +1103,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                         controls.request_focus();
                     }
                     options(ui, expanded.clone(), state.clone(), panel);
+                    advanced_row(ui, &state, &overview);
                     let cap = state.clone();
                     let nav = overview.clone();
                     let repairs = state.clone();
@@ -1429,6 +1531,7 @@ fn surface(surface: Surface) -> Ui {
                 return Err("Remount for a new document".into());
             }
             let available = match active.get() {
+                View::Advanced => next.advanced.is_some(),
                 View::Repair => next
                     .site
                     .as_ref()
@@ -1464,6 +1567,10 @@ fn surface(surface: Surface) -> Ui {
                 } else {
                     privacy_controls(ui, state.clone(), nav.clone());
                 }
+                let advanced = state.clone();
+                nav.detail(ui, View::Advanced, "Advanced protection", move |ui| {
+                    advanced_controls(ui, &advanced);
+                });
                 let error = state.clone();
                 ui.show_when(
                     move || error.get().error.is_some(),

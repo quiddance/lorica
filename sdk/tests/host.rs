@@ -4,7 +4,8 @@ use lorica_sdk::{
     fingerprint::{Context, Policy, Session, Surface, lorica_webgl_startup},
     install,
     lorica::{Category, Snapshot, Source},
-    lorica_check_now, lorica_matches, lorica_packs_supported, lorica_site_policy,
+    lorica_check_now, lorica_list_status, lorica_packs_supported, lorica_select_packs,
+    lorica_site_policy,
 };
 
 const ON: Policy = Policy {
@@ -125,20 +126,20 @@ fn incomplete_coverage_and_ambiguous_owners_are_unavailable() {
 
 #[test]
 fn offline_embedder_requires_no_ui_or_update_infrastructure() {
-    let request = |allowed| {
-        let p = lorica_site_policy(true, true, false, allowed, false);
-        unsafe {
-            lorica_matches(
-                c"https://ads.example.org/a.js".as_ptr(),
-                c"https://news.example.org/".as_ptr(),
-                c"script".as_ptr(),
-                c"GET".as_ptr(),
-                p.ads,
-                p.trackers,
-            )
-        }
+    let request = |ads, allowed| {
+        let p = lorica_site_policy(ads, true, allowed, false);
+        lorica_sdk::check(
+            "https://ads.example.org/a.js",
+            "https://news.example.org/",
+            "script",
+            "GET",
+            lorica_sdk::lorica::Categories {
+                ads: p.ads,
+                trackers: p.trackers,
+            },
+        )
     };
-    assert_eq!(request(0), 0);
+    assert_eq!(request(true, 0), 0);
     install(
         || {
             Snapshot::bundled([(
@@ -153,8 +154,22 @@ fn offline_embedder_requires_no_ui_or_update_infrastructure() {
         },
         Config::default(),
     );
-    assert_eq!(request(0), 1);
-    assert_eq!(request(1), 0);
+    assert_eq!(request(true, 0), 1);
+    assert_eq!(request(true, 1), 0);
     assert!(!lorica_packs_supported());
     assert!(!lorica_check_now());
+    let state = lorica_list_status();
+    assert_eq!(
+        (state.ready, state.automatic, state.checking, state.failed),
+        (0, 0, 0, 0)
+    );
+    assert_eq!(
+        (state.last_success, state.next_attempt, state.extra_lists),
+        (0, 0, 0)
+    );
+    lorica_select_packs(2, false, None);
+    assert!(!lorica_site_policy(false, false, 0, false).ads);
+    assert_eq!(request(false, 0), 0);
+    lorica_select_packs(0, true, None);
+    assert_eq!(request(true, 0), 1);
 }

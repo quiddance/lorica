@@ -13,21 +13,19 @@ pub struct SitePolicy {
 pub extern "C" fn lorica_site_policy(
     ads: bool,
     trackers: bool,
-    cookie: bool,
     allowed: u8,
     paused: bool,
 ) -> SitePolicy {
+    site_policy(ads, trackers, crate::packs::cookie_only(), allowed, paused)
+}
+
+fn site_policy(ads: bool, trackers: bool, cookie: bool, allowed: u8, paused: bool) -> SitePolicy {
     let filter_ads = allowed & 1 == 0 && !paused;
     SitePolicy {
         ads: filter_ads && (ads || cookie),
         trackers: trackers && allowed & 2 == 0,
         player_ads: filter_ads && ads,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn lorica_cookie_selected(packs: u8) -> bool {
-    crate::packs::supported() && packs & crate::packs::COOKIE != 0
 }
 
 /// Chromium observations are for this exact network hop only. Never
@@ -66,7 +64,7 @@ mod tests {
                 for allowed in 0..4 {
                     for pause in [true, false] {
                         for cookie in [true, false] {
-                            let p = lorica_site_policy(ads, trackers, cookie, allowed, pause);
+                            let p = site_policy(ads, trackers, cookie, allowed, pause);
                             assert_eq!(p.ads, (ads || cookie) && !pause && allowed & 1 == 0);
                             assert_eq!(p.player_ads, ads && p.ads);
                             assert_eq!(p.trackers, trackers && allowed & 2 == 0);

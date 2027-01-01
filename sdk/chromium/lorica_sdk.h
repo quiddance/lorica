@@ -22,9 +22,8 @@ typedef struct {
 enum { kLoricaMaxAliases = 8 };
 
 bool lorica_webgl_startup(bool requested, bool documents_and_frames, bool workers);
-LoricaSitePolicy lorica_site_policy(bool ads, bool trackers, bool cookie,
+LoricaSitePolicy lorica_site_policy(bool ads, bool trackers,
                                     uint8_t allowed, bool paused);
-bool lorica_cookie_selected(uint8_t packs);
 bool lorica_accept_aliases(LoricaResponse facts, size_t count);
 uint8_t lorica_aliases(const char* url, const char* top, const char* source,
                        const char* kind, const char* method, bool ads,
@@ -43,6 +42,8 @@ bool lorica_check_now(void);
 bool lorica_packs_supported(void);
 uint8_t lorica_suggest_pack(const char* locale);
 uint64_t lorica_pack_revision(uint8_t bit);
+// Apply the process selection before resolving site policy. Reapply both
+// together on the browser sequence whenever global preferences change.
 void lorica_select_packs(uint8_t mask, bool ads, void (*notify)(void));
 uint64_t lorica_revision(void);
 void lorica_automatic_updates(bool enabled);

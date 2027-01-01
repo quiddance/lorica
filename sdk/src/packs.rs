@@ -10,8 +10,8 @@ use std::sync::{
 
 // The legacy Fanboy bit is unavailable in production subscriptions.
 // Strip it from host input before using it as an internal flag.
-pub(crate) const COOKIE: u8 = 2;
 const NO_BASE_ADS: u8 = 4;
+const COOKIE: u8 = 2;
 const PACK_MASK: u8 = !NO_BASE_ADS;
 pub const CHANNELS: [(Pack, u8); 7] = [
     (Pack::Germany, 1),
@@ -40,13 +40,12 @@ pub fn supported() -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn lorica_select_packs(mask: u8, block_ads: bool, notify: Option<extern "C" fn()>) {
-    if !supported() {
-        return;
-    }
+    let available = supported();
+    let mask = if available { mask & PACK_MASK } else { 0 };
     if let Some(notify) = notify {
         let _ = NOTIFY.set(notify);
     }
-    let next = (mask & PACK_MASK) | if block_ads { 0 } else { NO_BASE_ADS };
+    let next = mask | if block_ads { 0 } else { NO_BASE_ADS };
     let before = SELECTION.swap(next, Ordering::AcqRel);
     #[cfg(feature = "list-updates")]
     if (before ^ next) & PACK_MASK != 0 {
@@ -83,6 +82,12 @@ pub extern "C" fn lorica_pack_revision(bit: u8) -> u64 {
         .position(|&(_, id)| id == bit)
         .filter(|_| SELECTION.load(Ordering::Acquire) & bit != 0)
         .map_or(0, |index| FILTERS[index].current().revision())
+}
+
+/// Only admit a cookie-only gate if the same selection disabled base ads.
+pub(super) fn cookie_only() -> bool {
+    let selection = SELECTION.load(Ordering::Acquire);
+    selection & (COOKIE | NO_BASE_ADS) == COOKIE | NO_BASE_ADS
 }
 
 /// The native ads gate includes banners. A site exemption or a one-load

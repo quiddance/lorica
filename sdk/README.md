@@ -13,13 +13,13 @@ Call `install` once in the browser process. Supply a closure producing a trusted
 
 For the production feed, package EasyList and EasyPrivacy in that order and supply an absolute, application-owned cache directory. Leave feed overrides unset. Without a cache or with default features disabled the runtime stays offline. A custom HTTPS feed requires a separate verification key and disables production subscriptions. Never take feed configuration from web content.
 
-The worker restores verified caches, even with polling off. Pass the saved selection and automatic update preference after installation. Polling starts disabled. A manual check runs once and leaves the preference alone. Route notifications from the worker back to the browser thread. Inspect readiness and active revisions before reporting downloaded sources as active.
+The worker restores verified caches, even with polling off. Call `lorica_select_packs` with the saved selection and ad preference after installation, before resolving site policy. Reapply both together on the same browser sequence after edits. Pass the automatic update preference separately. Polling starts disabled. A manual check runs once and leaves the preference alone. Route notifications from the worker back to the browser thread. Inspect readiness and active revisions before reporting downloaded sources as active.
 
 ## Browser hooks
 
 Build a Rust library that calls `install` and links the SDK. Native callers can use [the matching header](chromium/lorica_sdk.h). Pin the header and runtime together. Inputs are borrowed NUL-terminated UTF-8 strings. Copy callback data synchronously. Supply a writable, disjoint output buffer for navigation. Check symbol availability when loading dynamically, including the optional Windows update hook.
 
-* Resolve exceptions against the committed top-level host. Pass the effective site policy into ordinary requests and document styles. The two count bits represent advertising and tracking. A cookie notice contributes once to advertising.
+* Resolve exceptions against the committed top-level host. Pass the effective site policy into ordinary requests (`check` in Rust or `lorica_matches` in C) and document styles. The two count bits represent advertising and tracking. A cookie notice contributes once to advertising.
 * Check response provenance with `lorica_accept_aliases` before calling `lorica_aliases`. Use only the same hop's engine-supplied resolution and the original request policy. Never trigger another lookup.
 * The optional [Chromium files](chromium) provide request classification, page and renderer adapters, the local player repair, navigation retry handling and profile-backed site permissions and data removal. Compile the selected files against the matching engine. The browser owns interface registration, application lifetime and platform integration. For site privacy, provide `lorica_config.h` declaring `inline constexpr char kSettings[]` in `lorica::privacy` with the registered profile dictionary name. Keep that name stable across upgrades.
 

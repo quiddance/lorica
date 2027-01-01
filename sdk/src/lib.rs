@@ -75,13 +75,13 @@ pub extern "C" fn lorica_automatic_updates(enabled: bool) {
 #[repr(C)]
 #[derive(Default)]
 pub struct ListStatus {
-    ready: u64,
-    automatic: u64,
-    checking: u64,
-    failed: u64,
-    last_success: u64,
-    next_attempt: u64,
-    extra_lists: u64,
+    pub ready: u64,
+    pub automatic: u64,
+    pub checking: u64,
+    pub failed: u64,
+    pub last_success: u64,
+    pub next_attempt: u64,
+    pub extra_lists: u64,
 }
 
 #[unsafe(no_mangle)]
@@ -141,6 +141,13 @@ pub unsafe extern "C" fn lorica_matches(
     ) else {
         return 0;
     };
+    check(url, source, kind, method, Categories { ads, trackers })
+}
+
+/// Safe Rust entry point for a request with effective site gates.
+/// The low two result bits are the advertising and tracking counts.
+pub fn check(url: &str, source: &str, kind: &str, method: &str, enabled: Categories) -> u8 {
+    let Categories { ads, trackers } = enabled;
     let Some(filter) = filter() else { return 0 };
     packs::with_selection(ads, trackers, |layers, enabled| {
         let result = layers.check(&filter.current(), url, source, kind, method, enabled);

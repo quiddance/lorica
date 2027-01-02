@@ -161,12 +161,12 @@ fn destination(url: &Url, key: &str) -> Option<Url> {
 /// Return a proposed destination only. Apply the host's exceptions for the
 /// source, wrapper and result, then use normal browser navigation checks.
 pub fn protect(request: Navigation<'_>) -> Option<String> {
-    protect_with(request, &[], 1, |_| true)
+    protect_with(request, &[] as &[&str], 1, |_| true)
 }
 
 pub(crate) fn protect_with(
     request: Navigation<'_>,
-    extra: &[String],
+    extra: &[impl AsRef<str>],
     depth: u8,
     mut allowed: impl FnMut(&str) -> bool,
 ) -> Option<String> {
@@ -197,7 +197,9 @@ pub(crate) fn protect_with(
     let mut removed = false;
     for (field, name) in fields(&target)? {
         if CLICKS.iter().any(|click| name.eq_ignore_ascii_case(click))
-            || extra.iter().any(|click| name.eq_ignore_ascii_case(click))
+            || extra
+                .iter()
+                .any(|click| name.eq_ignore_ascii_case(click.as_ref()))
         {
             removed = true;
         } else {

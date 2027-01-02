@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "lorica_sdk.h"
 #include "url/gurl.h"
 
 namespace blink {
@@ -32,7 +33,8 @@ class NavigationPrivacy {
 
   void Start(content::NavigationHandle& handle);
 
-  void Prepare(content::NavigationHandle& handle, Allowed allowed);
+  void Prepare(content::NavigationHandle& handle, Allowed allowed,
+               decltype(&lorica_navigation_extended) extended = nullptr);
 
   std::unique_ptr<blink::URLLoaderThrottle>
   CreateThrottle(int64_t id, const GURL& url, bool upgrade = false);
@@ -51,6 +53,7 @@ class NavigationPrivacy {
   struct Link {
     GURL original;
     GURL target;
+    Allowed allowed = nullptr;
   };
   // A new navigation can start while the old one is still committing.
   std::map<int64_t, Link> pending_;

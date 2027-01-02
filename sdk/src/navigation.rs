@@ -16,6 +16,44 @@ pub unsafe extern "C" fn lorica_navigation(
     output: *mut u8,
     capacity: usize,
 ) -> usize {
+    if !top_level || !user_link || !trackers {
+        return 0;
+    }
+    unsafe { transform_link(source, target, method, output, capacity, protect) }
+}
+
+/// # Safety
+/// Same buffer requirements as lorica_navigation. Only call for a verified
+/// user link with effective tracking protection. The callback must synchronously
+/// validate each URL, never retaining its borrowed bytes or unwinding.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lorica_navigation_extended(
+    source: *const c_char,
+    target: *const c_char,
+    method: *const c_char,
+    context: *const std::ffi::c_void,
+    allowed: Option<unsafe extern "C" fn(*const std::ffi::c_void, *const u8, usize) -> bool>,
+    output: *mut u8,
+    capacity: usize,
+) -> usize {
+    let Some(allowed) = allowed else {
+        return 0;
+    };
+    unsafe {
+        transform_link(source, target, method, output, capacity, |request| {
+            lorica::link_rules::extended(request, |url| allowed(context, url.as_ptr(), url.len()))
+        })
+    }
+}
+
+unsafe fn transform_link(
+    source: *const c_char,
+    target: *const c_char,
+    method: *const c_char,
+    output: *mut u8,
+    capacity: usize,
+    transform: impl FnOnce(Navigation<'_>) -> Option<String>,
+) -> usize {
     if source.is_null() || target.is_null() || method.is_null() || output.is_null() {
         return 0;
     }
@@ -28,13 +66,13 @@ pub unsafe extern "C" fn lorica_navigation(
     }) else {
         return 0;
     };
-    let Some(next) = protect(Navigation {
+    let Some(next) = transform(Navigation {
         source,
         target,
         method,
-        top_level,
-        user_link,
-        trackers,
+        top_level: true,
+        user_link: true,
+        trackers: true,
     }) else {
         return 0;
     };

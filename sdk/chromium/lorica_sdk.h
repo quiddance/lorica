@@ -87,6 +87,11 @@ void lorica_stylesheet(const char* url, const char* top, bool child, bool ads,
 size_t lorica_navigation(const char* source, const char* target,
                          const char* method, bool top_level, bool user_link,
                          bool trackers, uint8_t* output, size_t capacity);
+// Optional. Caller verifies primary user link eligibility before entry.
+size_t lorica_navigation_extended(const char* source, const char* target,
+    const char* method, const void* context,
+    bool (*allowed)(const void*, const uint8_t*, size_t),
+    uint8_t* output, size_t capacity);
 bool lorica_should_upgrade(const char* target);
 LoricaListStatus lorica_list_status(void);
 bool lorica_check_now(void);

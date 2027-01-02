@@ -79,3 +79,65 @@ pacing, production list scale and cold browser startup on target hardware.
 Mobile adapters have no CI host here and require separate owner qualification.
 
 Quiddance, Apache-2.0. LOR-44, Lorica fe8a7ad and its public SDK header.
+
+## Opt-in rollout and withdrawal
+
+Keep new capabilities off by default. Enable a capability only on explicit
+request, with every required hook present and tested on that engine revision.
+The host must report what the current session actually enforces. Never ship
+or change defaults based on the SDK checks alone. Require separate approval
+and reviewed normal, private, cache, proxy, tunnel and recovery results for
+each affected engine. Hold a capability on any unexplained difference.
+
+| Capability | Evidence required before use | User limit and recovery |
+|---|---|---|
+| Link pings | Isolated document world, trusted activation, approved origin and live tracker policy | Other tracking channels remain. Exempt the site or remove the binding on disable. |
+| Local replacements | Confirmed blocked request, matching destination, initiator, type and asset digest | Repairs can change site behavior. Revoke the grant and reload. Never fetch a fallback. |
+| Procedural hiding | Eligible light DOM, bounded scan, isolated reversible layer and teardown | Shadow content stays untouched. Reveal, exempt or clear the layer on disable. |
+| User sources | Explicit source, private storage, effective site policy and safe direct transport for subscriptions | Only domain blocks. Disable the source or reject a bad update and keep the last valid rules. |
+| Embedded storage | Separate memory-only store across cookies, workers, DOM and cache with native grants | Login may need explicit access. Revoke only the affected pair. Never clear first-party storage. |
+| Temporary hops | Trusted automatic classification, complete storage isolation and live handoff | Preserve deliberate interaction. Stop creating chains on disable. Never replay a flow. |
+| Extended links | Verified GET user link, exact permission checks on every URL, normal browser checks and direct-commit retry | A link may break. Exempt a site or open the original once. The original can restore tracking. |
+| Early DNS aliases | Resolver metadata and cancellation before send on the exact route and hop | Without the hook, report only response suppression. Exempt the site or stop alias checks. |
+
+### Browser qualification boundaries
+
+| Browser and engine | Eligible for isolated qualification | Hold |
+|---|---|---|
+| Aven macOS Chromium | Existing host adapters and explicit extended links with a rebuilt matched pair | Native landing/retry, route timing and all new storage or document hooks pending host verification |
+| Aven Windows Chromium | Existing filtering and installed bindings only | Native extended navigation and all capabilities lacking matched adapters |
+| Aven Linux Chromium | Only hooks demonstrated by the active Linux client | No inference from Windows, macOS or SDK CI |
+| Other embedders including WebKit | Independent Rust host checks only | No browser capability until that embedder supplies evidence |
+
+The optional Chromium Prepare callback selects reviewed packaged click names
+and up to two known wrappers. A null entry point preserves legacy behavior.
+Pass the extended symbol only after explicit opt-in. Site checks run on the
+source, every wrapper and both the original and cleaned destinations.
+No feed or signing key is supplied by this switch. Remove the opt-in and
+restart to return to the single-wrapper implementation.
+
+### Recovery rehearsal
+
+1. Run the [upgrade probe](tests/upgrade.py) with default features. Run the
+   [link tests](tests/link_rules.rs) with and without default SDK features. Check opt-in, intermediate exceptions,
+   removal, absent callbacks, one-shot retry and rollback without lowering the
+   accepted revision floor.
+2. Run the [update tests](../tests/updates.rs) with all core features. Truncation,
+   interrupted or corrupt cache writes and conflicting revisions must preserve
+   a verified snapshot or the packaged fallback. Reissue withdrawn feed rules at
+   a higher revision. Never disable signature checks.
+3. Run the SDK tests for replacements, scriptlets, storage and subscriptions.
+   Exercise immediate revocation, missing host capabilities, removal and offline
+   recovery. Check that no unrelated store is removed or script injected.
+4. Stop the candidate and rebuild the previous reviewed SDK, headers and client
+   as a matched unit in isolation. Re-run its host, navigation and update tests.
+   Keep new caches and user-source records separate. Never swap a live library
+   or pair the new client with missing symbols from an older runtime.
+
+Quiddance, Apache-2.0. LOR-45, 2 January 2027. Based on Lorica dea3f3d, the
+existing host adapters and [Aven's recorded integration](https://github.com/quiddance/aven/blob/82dc9e35/docs/SITE_FEATURES.md).
+
+The isolated macOS arm64 rehearsal ran the current SDK suites and probe,
+then built Aven's previous Lorica revision 144896f and passed five host, six
+navigation and five update tests. This was an SDK downgrade with synthetic
+caches. It did not roll back an installed app or test native engine behavior.

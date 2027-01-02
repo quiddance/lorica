@@ -11,7 +11,7 @@ class RenderFrameHost;
 
 namespace lorica::fingerprint {
 using Resolve = uint64_t (*)(content::RenderFrameHost*,
-                             const blink::DedicatedWorkerToken*);
+                             const blink::DedicatedWorkerToken*, bool audio);
 CONTENT_EXPORT void InstallCanvasResolver(Resolve resolve);
 }  // namespace lorica::fingerprint
 #endif

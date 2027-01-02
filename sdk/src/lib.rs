@@ -22,6 +22,7 @@ pub use packs::{
 };
 pub mod canvas;
 pub mod fingerprint;
+pub mod media;
 mod policy;
 pub use policy::*;
 

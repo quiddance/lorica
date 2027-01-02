@@ -80,13 +80,18 @@ class Tab final : public content::WebContentsObserver,
   ~Tab() override;
 
   static uint64_t CanvasChoices(content::RenderFrameHost* frame,
-                                const blink::DedicatedWorkerToken* worker) {
+                                const blink::DedicatedWorkerToken* worker,
+                                bool audio) {
     auto* contents = content::WebContents::FromRenderFrameHost(frame);
     auto* tab = contents ? FromWebContents(contents) : nullptr;
     if (!tab || !tab->ForFrame(frame))
       return 0;
     uint64_t binding = worker ? tab->ForWorker(*worker) : tab->ForFrame(frame);
-    return binding ? lorica_canvas_choices(tab->owner_->session(), binding) : 0;
+    if (!binding)
+      return 0;
+    auto* session = tab->owner_->session();
+    return audio ? lorica_audio_choices(session, binding)
+                 : lorica_canvas_choices(session, binding);
   }
 
   static void PartitionChanged(content::WebContents* contents) {

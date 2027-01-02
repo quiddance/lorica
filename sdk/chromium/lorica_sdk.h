@@ -36,6 +36,22 @@ uint64_t lorica_canvas_choices(const LoricaSession*, uint64_t binding);
 // Exclusive, unpremultiplied output only. Formats: RGBA8, BGRA8, RGBA F16, RGBA F32.
 bool lorica_canvas_read(uint64_t choices, uint8_t* data, size_t length,
                         size_t width, size_t height, size_t stride, uint8_t format);
+typedef struct {
+  bool debug_renderer, adapter_identity;
+} LoricaGpuDisclosure;
+typedef struct {
+  size_t alignment, row_length, skip_rows, skip_pixels;
+} LoricaPack;
+LoricaGpuDisclosure lorica_gpu_disclosure(bool enabled);
+typedef struct {
+  size_t start, stride, bytes;
+} LoricaLayout;
+LoricaLayout lorica_webgl_layout(size_t length, size_t width, size_t height,
+                                  LoricaPack pack);
+uint64_t lorica_audio_choices(const LoricaSession*, uint64_t binding);
+// Only the written prefix of exclusive analyser or completed offline output.
+void lorica_audio_floats(uint64_t choices, float* output, size_t count);
+void lorica_audio_bytes(uint64_t choices, uint8_t* output, size_t count);
 void lorica_retire_binding(LoricaSession* session, uint64_t binding);
 bool lorica_same_scope(const LoricaSession* session, uint64_t a, uint64_t b);
 

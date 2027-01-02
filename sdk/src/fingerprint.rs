@@ -108,6 +108,14 @@ impl Session {
     }
 }
 
+static STARTUP: OnceLock<bool> = OnceLock::new();
+
+/// Browser-side hooks on other sequences must not consult mutable preferences.
+#[unsafe(no_mangle)]
+pub extern "C" fn lorica_browser_signals_active() -> bool {
+    STARTUP.get().copied().unwrap_or(false)
+}
+
 /// Engines that expose WebGL support via a renderer startup flag cannot
 /// safely vary this value per site. Freeze the first decision until restart.
 /// This fixed omission needs no random key or site information.
@@ -117,8 +125,7 @@ pub extern "C" fn lorica_webgl_startup(
     documents_and_frames: bool,
     workers: bool,
 ) -> bool {
-    static HIDDEN: OnceLock<bool> = OnceLock::new();
-    *HIDDEN.get_or_init(|| {
+    *STARTUP.get_or_init(|| {
         Policy {
             requested,
             site_exception: false,

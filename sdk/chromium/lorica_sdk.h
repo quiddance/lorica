@@ -55,6 +55,23 @@ void lorica_audio_bytes(uint64_t choices, uint8_t* output, size_t count);
 void lorica_retire_binding(LoricaSession* session, uint64_t binding);
 bool lorica_same_scope(const LoricaSession* session, uint64_t a, uint64_t b);
 
+typedef struct {
+  bool hide_work_area;
+  uint32_t color_bits;
+} LoricaDisplay;
+typedef struct {
+  size_t start, length;
+} LoricaLanguageRange;
+bool lorica_browser_signals_active(void);
+uint32_t lorica_signal_processors(bool enabled, uint32_t native_count);
+float lorica_signal_memory(bool enabled, float native_gib);
+LoricaDisplay lorica_signal_display(bool enabled, bool detailed, bool monochrome);
+bool lorica_signal_voice(bool enabled, bool is_default);
+bool lorica_signal_device(bool enabled, bool granted, bool selected_output);
+bool lorica_signal_font(bool enabled, bool generic, const uint8_t* data, size_t length);
+LoricaLanguageRange lorica_signal_languages(bool enabled, const uint8_t* data,
+                                             size_t length);
+
 bool lorica_webgl_startup(bool requested, bool documents_and_frames, bool workers);
 LoricaSitePolicy lorica_site_policy(bool ads, bool trackers,
                                     uint8_t allowed, bool paused);

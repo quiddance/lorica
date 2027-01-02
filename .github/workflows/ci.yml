@@ -34,8 +34,13 @@ jobs:
           swift test
           clang++ -std=c++20 -Wall -Wextra -Werror sdk/tests/workers.cc -o "$RUNNER_TEMP/workers"
           "$RUNNER_TEMP/workers"
+          cargo +1.96.0 rustc --manifest-path sdk/Cargo.toml --locked --lib --crate-type cdylib
+          clang++ -std=c++20 -Wall -Wextra -Werror sdk/tests/signals.cc -Lsdk/target/debug -llorica_sdk -Wl,-rpath,"$PWD/sdk/target/debug" -o "$RUNNER_TEMP/signals"
+          "$RUNNER_TEMP/signals"
+          "$RUNNER_TEMP/signals" enabled
       - run: python -m unittest discover -s feed
       - run: cargo +1.96.0 run --locked --example filter
       - run: cargo +1.96.0 fmt --manifest-path ui/Cargo.toml --check
       - run: cargo +1.96.0 clippy --manifest-path ui/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --manifest-path ui/Cargo.toml --locked
+      - run: cargo +1.96.0 test --manifest-path ui/Cargo.toml --locked --all-features

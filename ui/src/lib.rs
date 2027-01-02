@@ -719,7 +719,9 @@ fn advanced_controls(ui: &mut Ui, model: &Model) {
             (_, false, true) => "Restart to turn on.",
             _ => "Changes require a restart.",
         };
-        if cfg!(feature = "audio-readbacks") {
+        if cfg!(feature = "extended-fingerprint") {
+            format!("Limits what sites learn about your device. {status}")
+        } else if cfg!(feature = "audio-readbacks") {
             format!("Limits graphics and audio fingerprinting. {status}")
         } else {
             format!("Limits graphics fingerprinting. {status}")

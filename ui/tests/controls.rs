@@ -626,6 +626,10 @@ fn advanced_controls_wait_for_confirmation_and_follow_capabilities() {
         intents(&mut ui),
         [Action::DnsAliases(true), Action::ReduceWebgl(true)]
     );
+    assert_eq!(
+        contains(&ui, "Limits what sites learn about your device."),
+        cfg!(feature = "extended-fingerprint")
+    );
     assert!(!contains(&ui, "Restart to turn on"));
     state.advanced.as_mut().unwrap().reduce_webgl = true;
     assert_eq!(update(&mut ui, &state), 1);

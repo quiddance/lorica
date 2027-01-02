@@ -24,6 +24,7 @@ pub mod canvas;
 pub mod fingerprint;
 pub mod media;
 mod policy;
+pub mod signals;
 pub use policy::*;
 
 /// Trusted embedding configuration. The default feed uses Lorica's public key.

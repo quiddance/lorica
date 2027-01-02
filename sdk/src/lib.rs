@@ -18,6 +18,7 @@ pub use cosmetic::*;
 pub use lorica;
 pub use lorica::cosmetic::procedural;
 pub use lorica::hops;
+pub use lorica::link_rules;
 pub use lorica::replacements;
 pub use lorica::scriptlets;
 pub use lorica::subscriptions;

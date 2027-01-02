@@ -148,7 +148,6 @@ fn destination(url: &Url, key: &str) -> Option<Url> {
     let target = web(&decoded)?;
     if target.scheme() != "https"
         || target.port().is_some()
-        || wrapper(&target).is_some()
         || site(&target)? == site(url)?
         || !addr::parse_domain_name(target.domain()?)
             .ok()?
@@ -162,6 +161,15 @@ fn destination(url: &Url, key: &str) -> Option<Url> {
 /// Return a proposed destination only. Apply the host's exceptions for the
 /// source, wrapper and result, then use normal browser navigation checks.
 pub fn protect(request: Navigation<'_>) -> Option<String> {
+    protect_with(request, &[], 1, |_| true)
+}
+
+pub(crate) fn protect_with(
+    request: Navigation<'_>,
+    extra: &[String],
+    depth: u8,
+    mut allowed: impl FnMut(&str) -> bool,
+) -> Option<String> {
     if !request.trackers || !request.top_level || !request.user_link || request.method != "GET" {
         return None;
     }
@@ -172,17 +180,25 @@ pub fn protect(request: Navigation<'_>) -> Option<String> {
     if from == site(&original)? || sensitive(&source) {
         return None;
     }
-    let target = match wrapper(&original) {
-        Some(key) => destination(&original, key)?,
-        None => original,
-    };
-    if from == site(&target)? || sensitive(&target) {
+    if !allowed(request.source) {
         return None;
+    }
+    let mut target = original;
+    let mut remaining = depth;
+    loop {
+        if from == site(&target)? || sensitive(&target) || !allowed(target.as_str()) {
+            return None;
+        }
+        let Some(key) = wrapper(&target) else { break };
+        remaining = remaining.checked_sub(1)?;
+        target = destination(&target, key)?;
     }
     let mut kept = Vec::new();
     let mut removed = false;
     for (field, name) in fields(&target)? {
-        if CLICKS.iter().any(|click| name.eq_ignore_ascii_case(click)) {
+        if CLICKS.iter().any(|click| name.eq_ignore_ascii_case(click))
+            || extra.iter().any(|click| name.eq_ignore_ascii_case(click))
+        {
             removed = true;
         } else {
             kept.push(field);
@@ -198,6 +214,9 @@ pub fn protect(request: Navigation<'_>) -> Option<String> {
             format!("?{}", kept.join("&"))
         };
         result.replace_range(start..end, &query);
+        if !allowed(&result) {
+            return None;
+        }
     }
     (result != request.target).then_some(result)
 }

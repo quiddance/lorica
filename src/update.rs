@@ -29,8 +29,20 @@ pub struct Index {
     pub sha256: [u8; 32],
 }
 
-fn fresh(issued_at: u64, now: u64) -> bool {
+pub(crate) fn fresh(issued_at: u64, now: u64) -> bool {
     issued_at <= now.saturating_add(300) && now.saturating_sub(issued_at) <= MAX_AGE
+}
+
+pub(crate) fn verified_json<T: serde::de::DeserializeOwned>(
+    key: &VerifyingKey,
+    bytes: &[u8],
+) -> Result<(T, Signature), Error> {
+    let (sig, body) = bytes.split_at_checked(64).ok_or(Error::Signature)?;
+    let signature = Signature::try_from(sig).map_err(|_| Error::Signature)?;
+    key.verify_strict(body, &signature)
+        .map_err(|_| Error::Signature)?;
+    let data = serde_json::from_slice(body).map_err(|_| Error::Bundle)?;
+    Ok((data, signature))
 }
 
 /// Wire format is 64 bytes of detached Ed25519 signature followed by exact JSON bytes.
@@ -168,13 +180,7 @@ impl<'a> Updater<'a> {
         if bytes.len() > MAX_BYTES {
             return Err(Error::TooLarge);
         }
-        let (sig, body) = bytes.split_at_checked(64).ok_or(Error::Signature)?;
-        let signature = Signature::try_from(sig).map_err(|_| Error::Signature)?;
-        self.key
-            .verify_strict(body, &signature)
-            .map_err(|_| Error::Signature)?;
-        let data = serde_json::from_slice(body).map_err(|_| Error::Bundle)?;
-        Ok((data, signature))
+        verified_json(&self.key, bytes)
     }
 
     /// Authenticate a bounded index before requesting a release. An unchanged

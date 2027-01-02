@@ -17,6 +17,8 @@ pub mod advanced;
 pub mod cosmetic;
 #[cfg(feature = "advanced")]
 pub mod hops;
+#[cfg(feature = "advanced")]
+pub mod link_rules;
 #[cfg(feature = "navigation")]
 pub mod navigation;
 pub mod packs;

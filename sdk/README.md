@@ -327,3 +327,37 @@ Quiddance, 2 January 2027. LOR-40 (QUI-719), QUI-424 and Lorica 62e35a5
 navigation policy. [Synthetic chains](tests/hops.rs) exercise ownership and
 routing. Native browser storage, cross-window navigation and live authentication
 remain unverified.
+
+## Signed link rules
+
+[link_rules::Catalog](../src/link_rules.rs) is a separate opt-in Rust catalog.
+Existing navigation and native bindings keep their packaged behavior. Pin a
+dedicated Ed25519 key. Accept at most 4,096 bytes including a 64-byte detached
+signature over exact JSON bytes. Example unsigned payload
+
+```json
+{"schema":"lorica-links-v1","revision":1,"issued_at":1800000000,"clicks":["wbraid","gbraid"],"depth":2}
+```
+
+Use trusted Unix seconds. The list updater's age and future-skew limits apply.
+Only reviewed literal identifiers are selectable. Rules can enable one or two
+levels of the existing HTTPS wrappers, with one decode per level. They cannot
+add hosts, executable rules or new destinations. Invalid, stale or conflicting
+updates leave active rules intact. Keep the highest accepted revision in private
+storage across restarts. Rollback restores the preceding in-memory catalog once.
+Restart uses the built-in baseline until a newer signed revision arrives.
+
+Call plan only on eligible new user GET links with no body. Check source, every
+wrapper and destination against live host policy locally. Keep the original
+bytes when no plan is returned. Skip links known to be signed by the application
+even if their field names are unfamiliar. The SDK performs no network probes.
+Keep one plan per navigation and never log it. On a trusted retry pass the live
+token, committed URL and landing state. Require a successful direct main-frame
+commit with no further redirects, loading or pending entry. Invalidate on redirects,
+errors or replacement. Recheck normal navigation security and open the returned
+original once with cleanup disabled. Drop on navigation away or tab close.
+
+Quiddance, 2 January 2027. LOR-41, Lorica 507e37b navigation and update policy.
+[Offline tests](tests/link_rules.rs) use a synthetic signing key and synthetic
+URLs. Distribution, production signing and browser retry integration remain
+outside this SDK change.

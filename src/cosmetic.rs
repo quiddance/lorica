@@ -1,4 +1,6 @@
 //! Optional, document-scoped element hiding. The browser owns styles and document lifetimes.
+#[cfg(feature = "advanced")]
+pub mod procedural;
 mod repairs;
 mod sheet;
 use crate::{Categories, Category, Snapshot};

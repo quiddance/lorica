@@ -23,7 +23,7 @@ pub(super) struct Generic {
 
 // Only bare ASCII classes and IDs can enter a selector group. A single
 // unsupported or malformed selector must never invalidate its neighbors.
-fn simple(selector: &str) -> bool {
+pub(crate) fn simple(selector: &str) -> bool {
     let Some(name) = selector.strip_prefix(['.', '#']) else {
         return false;
     };

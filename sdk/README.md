@@ -168,3 +168,46 @@ Run the ignored `local_chromium` test in the replacements suite with Node,
 playwright-core and CHROMIUM_HEADLESS_SHELL for intercepted loading, synthetic
 sign-in navigation and audio playback. No real sign-in, streaming provider or
 embedding browser is exercised.
+
+## Opt-in procedural hiding
+
+`lorica_sdk::procedural` is separate from the automatic stylesheets and
+manual hiding layers. A trusted host compiles up to 32 category-tagged rules
+per exact canonical HTTPS origin. `.card:has-text(Sponsored)` matches a literal,
+case-sensitive substring of direct text. `.card:has(> .promotion)` requires an
+immediate element child with that class. No regex, script, arbitrary CSS,
+recursive traversal or remote action is supported. Empty and missing programs
+clear the layer. On an invalid update pass None to withdraw the old program.
+
+Keep a single Binding per committed document. Reapply with the current trusted
+document token, effective origin, active top-level state, automatic hiding
+preference and effective categories after exceptions. Refresh on history
+restoration, SPA navigation, relevant light-DOM changes and rule replacement.
+Coalesce page changes and exclude our own writes. Disable with None before
+teardown. Stale callbacks must never touch the new document.
+
+Implement Adapter on the document sequence. Supply a complete, bounded view of
+eligible candidates, including already hidden matches. Do not collect an
+unbounded DOM snapshot before calling Lorica. Cap the host's traversal and
+candidate discovery as well as its queue. Report overflow instead of truncating
+or scanning additional batches. Exclude document roots, modal elements and
+their ancestors, shadow trees and hosts, frames and privileged content. Skip
+incomplete facts. Limit direct text to 512 UTF-8 bytes, class attributes to
+128 bytes and immediate child classes to 16 entries. Keep indices stable during
+one call. Atomically replace the dedicated layer with exactly the returned set
+or clear on failure. Do not alter page styles, focus, modal scrolling or
+consent state. Discard temporary node references on every return. Clear the
+layer independently on document destruction.
+
+At most 256 candidates and 64 hidden elements per pass. Each one-second
+monotonic window permits 20 passes, 512 coalesced mutations and 8,192 rule
+evaluations. Exhaustion drops partial results, clears the layer and blocks
+further scans in that window. Schedule a fresh pass after a quiet second.
+These are work bounds, not a wall-time guarantee for an engine adapter.
+
+Quiddance, Apache-2.0, QUI-716, 2 January 2027. Built from Lorica 9299031's
+simple class grammar and the SDK-only requirements. The optional
+[Chromium fixture](tests/procedural.cjs) passes synthetic DOM facts to
+[the Rust binding](tests/procedural.rs) and checks layer replacement, scrolling
+appends, history, modal and shadow exclusions and exhaustion. Its positional
+selectors are for that controlled fixture only.

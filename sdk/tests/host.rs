@@ -213,3 +213,50 @@ fn document_lifetime_spaces_private_close_and_restart() {
     let first = restarted.bind(ON, OWNER, Surface::Graphics).unwrap();
     assert!(!restarted.same_scope(restored, first));
 }
+
+#[test]
+fn canvas_uses_only_live_top_level_scopes() {
+    use lorica_sdk::fingerprint::BrowserSession;
+    let mut regular = BrowserSession::new(false).unwrap();
+    let page = regular.bind(ON, OWNER, Surface::Graphics).unwrap();
+    let read = |host: &BrowserSession, id| host.canvas_pattern(id).map(|p| p.choices());
+    let pattern = read(&regular, page);
+    assert!(pattern.is_some());
+    let audio = regular.bind(ON, OWNER, Surface::Audio).unwrap();
+    assert!(regular.canvas_pattern(audio).is_none());
+    let sibling = regular
+        .bind(
+            ON,
+            Context {
+                top_origin: "https://docs.example.org/",
+                ..OWNER
+            },
+            Surface::Graphics,
+        )
+        .unwrap();
+    assert!(pattern == read(&regular, sibling));
+    for other in [
+        Context {
+            partition: b"other",
+            ..OWNER
+        },
+        Context {
+            top_origin: "https://example.net/",
+            ..OWNER
+        },
+    ] {
+        let id = regular.bind(ON, other, Surface::Graphics).unwrap();
+        assert!(pattern != read(&regular, id));
+    }
+    for private in [false, true] {
+        let mut new = BrowserSession::new(private).unwrap();
+        let id = new
+            .bind(ON, Context { private, ..OWNER }, Surface::Graphics)
+            .unwrap();
+        assert!(pattern != read(&new, id));
+        assert!(read(&new, page).is_none());
+    }
+    regular.retire(page);
+    assert!(read(&regular, page).is_none());
+    assert!(pattern == read(&regular, sibling));
+}

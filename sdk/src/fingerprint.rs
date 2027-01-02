@@ -46,7 +46,7 @@ impl Policy {
 
 /// Distinct domains even for APIs backed by the same renderer. All equivalent
 /// ways of reading one surface must use the same domain.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
     Canvas,
     Graphics,
@@ -133,7 +133,7 @@ pub extern "C" fn lorica_webgl_startup(
 /// document, never a site identifier. Retire it on replacement or detachment.
 pub struct BrowserSession {
     session: Session,
-    bindings: std::collections::HashMap<u64, Zeroizing<[u8; 32]>>,
+    bindings: std::collections::HashMap<u64, (Surface, Zeroizing<[u8; 32]>)>,
 }
 
 impl BrowserSession {
@@ -152,8 +152,20 @@ impl BrowserSession {
         let id = NEXT
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
             .ok()?;
-        self.bindings.insert(id, scope.key);
+        self.bindings.insert(id, (surface, scope.key));
         Some(id)
+    }
+
+    /// Derive public canvas rounding decisions from a live graphics binding.
+    pub fn canvas_pattern(&self, binding: u64) -> Option<crate::canvas::CanvasPattern> {
+        let (Surface::Graphics | Surface::Canvas, key) = self.bindings.get(&binding)? else {
+            return None;
+        };
+        let mut mac = Hmac::<Sha256>::new_from_slice(key.as_ref()).ok()?;
+        mac.update(b"lorica/canvas/rounding/v1");
+        let output = mac.finalize().into_bytes();
+        let bits = u64::from_le_bytes(output[..8].try_into().ok()?);
+        Some(crate::canvas::CanvasPattern(bits.max(1)))
     }
 
     pub fn retire(&mut self, binding: u64) {

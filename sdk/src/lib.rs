@@ -20,6 +20,7 @@ pub use navigation::*;
 pub use packs::{
     lorica_pack_revision, lorica_packs_supported, lorica_select_packs, lorica_suggest_pack,
 };
+pub mod canvas;
 pub mod fingerprint;
 mod policy;
 pub use policy::*;

@@ -21,6 +21,7 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
+#include "lorica_canvas_broker.h"
 #include "lorica_sdk.h"
 #include "lorica_workers.h"
 #include "url/origin.h"
@@ -78,6 +79,16 @@ class Tab final : public content::WebContentsObserver,
 
   Tab(content::WebContents* contents, Space space, Bound observed);
   ~Tab() override;
+
+  static uint64_t CanvasChoices(content::RenderFrameHost* frame,
+                                const blink::DedicatedWorkerToken* worker) {
+    auto* contents = content::WebContents::FromRenderFrameHost(frame);
+    auto* tab = contents ? FromWebContents(contents) : nullptr;
+    if (!tab || !tab->ForFrame(frame))
+      return 0;
+    uint64_t binding = worker ? tab->ForWorker(*worker) : tab->ForFrame(frame);
+    return binding ? lorica_canvas_choices(tab->owner_->session(), binding) : 0;
+  }
 
   static void PartitionChanged(content::WebContents* contents) {
     if (auto* tab = FromWebContents(contents))
@@ -181,6 +192,7 @@ Tab::Tab(content::WebContents* contents, Space space, Bound observed)
       owner_(Owner::Get(contents->GetBrowserContext()).weak()),
       space_(space),
       observed_(observed) {
+  InstallCanvasResolver(&Tab::CanvasChoices);
   Refresh();
 }
 

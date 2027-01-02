@@ -32,6 +32,10 @@ void lorica_session_close(LoricaSession* session);
 uint64_t lorica_bind_graphics(LoricaSession* session, bool off_the_record,
                               const uint8_t* partition, size_t length,
                               const char* origin, LoricaFingerprintPolicy policy);
+uint64_t lorica_canvas_choices(const LoricaSession*, uint64_t binding);
+// Exclusive, unpremultiplied output only. Formats: RGBA8, BGRA8, RGBA F16.
+bool lorica_canvas_read(uint64_t choices, uint8_t* data, size_t length,
+                        size_t width, size_t height, size_t stride, uint8_t format);
 void lorica_retire_binding(LoricaSession* session, uint64_t binding);
 bool lorica_same_scope(const LoricaSession* session, uint64_t a, uint64_t b);
 

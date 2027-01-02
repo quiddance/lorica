@@ -6,6 +6,7 @@
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/execution_context/execution_context.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+#include "third_party/blink/renderer/core/typed_arrays/dom_array_buffer_view.h"
 #include "third_party/blink/renderer/platform/graphics/unaccelerated_static_bitmap_image.h"
 #include "third_party/blink/renderer/platform/wtf/casting.h"
 #include "third_party/skia/include/core/SkData.h"
@@ -14,7 +15,7 @@
 
 namespace lorica::canvas {
 namespace {
-uint64_t Choices(blink::ExecutionContext* context) {
+uint64_t Choices(blink::ExecutionContext* context, bool audio = false) {
   if (!CanvasEnabled() || !context || context->IsContextDestroyed())
     return 0;
   if (auto* window = blink::DynamicTo<blink::LocalDOMWindow>(context)) {
@@ -31,7 +32,7 @@ uint64_t Choices(blink::ExecutionContext* context) {
   context->GetBrowserInterfaceBroker().GetInterface(
       remote.BindNewPipeAndPassReceiver());
   uint64_t choices = 0;
-  return remote->Rounding(&choices) ? choices : 0;
+  return remote->Rounding(audio, &choices) ? choices : 0;
 }
 
 bool Apply(uint64_t choices, const SkPixmap& pixels) {
@@ -94,3 +95,61 @@ scoped_refptr<blink::StaticBitmapImage> Export(
       std::move(raster), snapshot->Orientation(), snapshot->GetHdrMetadata());
 }
 }  // namespace lorica::canvas
+
+namespace lorica::media {
+bool DiscloseRenderer() {
+  return lorica_gpu_disclosure(canvas::CanvasEnabled()).debug_renderer;
+}
+
+bool DiscloseAdapter() {
+  return lorica_gpu_disclosure(canvas::CanvasEnabled()).adapter_identity;
+}
+
+void ReadPixels(blink::ExecutionContext* context,
+                blink::DOMArrayBufferView* destination, size_t offset,
+                bool transferred, bool default_buffer, bool readable, bool rgba, bool unsigned_byte,
+                int x, int y, int width, int height,
+                int surface_width, int surface_height, int alignment,
+                int row_length, int skip_rows, int skip_pixels) {
+  // Only the guaranteed default framebuffer format. Never hand Rust a
+  // concurrently mutable SharedArrayBuffer or a user framebuffer.
+  if (!transferred || !default_buffer || !readable || !rgba || !unsigned_byte ||
+      !destination || destination->IsShared() || width <= 0 || height <= 0 ||
+      x < 0 || y < 0 || surface_width < width || surface_height < height ||
+      x > surface_width - width || y > surface_height - height ||
+      alignment <= 0 || row_length < 0 || skip_rows < 0 || skip_pixels < 0)
+    return;
+  if (auto choices = canvas::Choices(context)) {
+    auto view = destination->ByteSpan();
+    if (offset > view.size())
+      return;
+    view = view.subspan(offset);
+    auto layout = lorica_webgl_layout(
+        view.size(), width, height,
+        {static_cast<size_t>(alignment), static_cast<size_t>(row_length),
+         static_cast<size_t>(skip_rows), static_cast<size_t>(skip_pixels)});
+    if (!layout.bytes)
+      return;
+    auto scratch = base::HeapArray<uint8_t>::Uninit(layout.bytes);
+    for (int row = 0; row < height; ++row) {
+      auto line = view.subspan(layout.start + row * layout.stride, layout.bytes);
+      scratch.as_span().copy_from(line);
+      lorica_canvas_read(choices, scratch.data(), layout.bytes, width, 1,
+                         layout.bytes, 0);
+      line.copy_from(scratch.as_span());
+    }
+  }
+}
+
+uint64_t AudioChoices(blink::ExecutionContext* context) {
+  return canvas::Choices(context, true);
+}
+
+void Audio(uint64_t choices, base::span<float> samples) {
+  lorica_audio_floats(choices, samples.data(), samples.size());
+}
+
+void Audio(uint64_t choices, base::span<uint8_t> samples) {
+  lorica_audio_bytes(choices, samples.data(), samples.size());
+}
+}  // namespace lorica::media

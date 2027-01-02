@@ -161,11 +161,23 @@ impl BrowserSession {
         let (Surface::Graphics | Surface::Canvas, key) = self.bindings.get(&binding)? else {
             return None;
         };
-        let mut mac = Hmac::<Sha256>::new_from_slice(key.as_ref()).ok()?;
-        mac.update(b"lorica/canvas/rounding/v1");
+        Self::rounding(key, b"lorica/canvas/rounding/v1").map(crate::canvas::CanvasPattern)
+    }
+
+    /// Use an audio-specific binding or the host's combined graphics binding.
+    pub fn audio_pattern(&self, binding: u64) -> Option<crate::media::AudioPattern> {
+        let (Surface::Graphics | Surface::Audio, key) = self.bindings.get(&binding)? else {
+            return None;
+        };
+        Self::rounding(key, b"lorica/audio/rounding/v1").map(crate::media::AudioPattern)
+    }
+
+    fn rounding(key: &[u8; 32], domain: &[u8]) -> Option<u64> {
+        let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
+        mac.update(domain);
         let output = mac.finalize().into_bytes();
         let bits = u64::from_le_bytes(output[..8].try_into().ok()?);
-        Some(crate::canvas::CanvasPattern(bits.max(1)))
+        Some(bits.max(1))
     }
 
     pub fn retire(&mut self, binding: u64) {

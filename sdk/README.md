@@ -29,7 +29,7 @@ Call `lorica_webgl_startup` before launching any renderer. Report document, fram
 
 For site-scoped surfaces, create one [Session](src/fingerprint.rs) per live browser profile and a separate session for each private lifetime. Drop it on close and create a fresh one on restart. If fresh entropy is unavailable, report the scoped protection as unavailable. Never persist or log key material.
 
-Pass a trusted storage partition identity and the canonical top-level origin with a trailing slash. Subframes and workers inherit their owner's context. Decline an ambiguous or shared owner. The SDK scopes by session, mode, partition, scheme, registrable site and surface. It returns no scope when off, exempt or incompletely supported. Canvas readbacks use a live graphics binding. The SDK leaves audio, GPU capabilities and direct GPU buffers alone.
+Pass a trusted storage partition identity and the canonical top-level origin with a trailing slash. Subframes and workers inherit their owner's context. Decline an ambiguous or shared owner. The SDK scopes by session, mode, partition, scheme, registrable site and surface. It returns no scope when off, exempt or incompletely supported. Canvas and media readbacks can share a live graphics binding. The SDK derives independent audio and pixel decisions. Actual GPU capabilities and raw GPU buffers stay intact.
 
 ## Browser session integration
 
@@ -52,6 +52,25 @@ The optional Chromium integration uses three pieces.
 3. Call `Read` after a successful 2D pixel read and `Export` on the immutable snapshot before URL or blob encoding, including OffscreenCanvas. Preserve native failures and exceptions. Export uses a separate raster so that an asynchronous encoder never changes a displayed surface. Drawing, printing, direct GPU reads, video frames and raw image decoders are outside this hook.
 
 [SDK tests](tests/canvas.rs) exercise layout, crops, redraws, disabled operation and fidelity. [The reusable browser fixture](tests/canvas.js) exercises regular and worker canvases, asynchronous snapshots, a large photo adjustment, chart and pen drawing, and origin taint. Use only synthetic data and compare outputs locally.
+
+## GPU and audio readbacks
+
+Use the [Rust media API](src/media.rs) directly or the [C ABI](chromium/lorica_sdk.h). The following hooks were developed against [Chromium 159](https://chromium.googlesource.com/chromium/src/+/d5259508ce2741a8a95a777bc5322901f84ffbf2/third_party/blink/renderer/modules/) on 2 January 2027. Build the matching headers, broker and Mojo interface together. The synchronous method now takes an audio selector. The browser resolves the owner from the caller as for canvas. No sample or adapter identifier travels over this pipe.
+
+| Surface | Integration | Coverage |
+| --- | --- | --- |
+| WebGL 1 and 2 | Use `media::DiscloseRenderer` in the debug extension tracker. Call `media::ReadPixels` after native validation and the read, with the view, byte offset, framebuffer facts, dimensions and pixel-store parameters. | The optional renderer extension follows the process decision. Other extensions, masked strings, precision and limits remain native. In-bounds RGBA8 reads of the default buffer use the canvas pattern in documents and dedicated workers. Padding, skipped rows and destination offsets are respected. |
+| WebGPU | Use [media::AdapterInfo](chromium/lorica_webgpu.h) for both adapter and device info construction. A null result requests native behavior. Append real subgroup configurations to either result. | When enabled, omit vendor, architecture, device, description and optional developer identity and heap details in all contexts. Preserve actual subgroup sizes, fallback status, features and limits. Do not rewrite shaders, textures, mapped buffers or compute output. |
+| Offline audio | Call `media::Offline` once per completed render or chunk before resolving the promise or dispatching the event. | A single decision covers all channels. Direct and copied reads see the same samples. Later edits stay exact. Replaying or saving a processed result includes its small changes. |
+| Analyser | Call `media::Analyse` after writing each float or byte result. Supply the FFT size for time data or frequency bin count for spectra. | Only the written prefix changes. Leave the live graph, user-authored buffers, microphone, permissions, routing, worklets and direct playback alone. |
+
+Include [the transfer receipt](chromium/lorica_gl_transfer.h) in the WebGL and GLES2 client implementation translation units. Scope a receipt around the synchronous typed-array read. Report each successful copy through `Transfer::Copied` after the native copy. Supply the receipt's completion result and native storage format to the adapter. A failed, incomplete or uninstrumented backend gets no adjustment. This does not consume GL errors.
+
+Do not pass shared, uninitialized or concurrently mutable memory into the FFI. The Blink adapter copies one active pixel row or the written analyser prefix into private storage for Rust, since even non-shared JavaScript views can alias live audio data. Reject unsupported or failed reads at the engine boundary. The WebGL hook skips user framebuffers, out-of-bounds rectangles, shared views, non-RGBA8 formats and pixel-pack buffer transfers. General GPU memory can represent arbitrary application data. These other paths, real capability differences, timing and direct worklet samples can still distinguish devices. There is no scoped adjustment for shared or service workers or unavailable bindings.
+
+Use `BrowserSession::audio_pattern` with one consistent binding type across equivalent audio APIs. The Chromium adapter uses the live graphics binding. Zero choices preserve native output. Never log or persist choices. Float rounding changes at most 12 representable steps within a 16-value group, preserving zero, ±1, subnormals and non-finite values. Byte pairs differ by at most one, with silence and endpoints preserved. Identical samples round identically independent of offset. As with canvas, known inputs can reveal a repeatable per-site pattern within the session. The synchronous lookup adds a browser round trip to each eligible call, including frequent analyser reads.
+
+Compile [the transfer test](tests/transfer.cc) with C++20, threading support and include paths to the Chromium source root and `third_party/angle/include`. Run `cargo test --locked --test media` and `cargo run --locked --release --example media` in this directory. The example measures only local processing and signal error. Run [the synthetic browser fixture](tests/media.js) on a trustworthy loopback origin for WebGPU and on a bound test site for GL and audio. Compare results in memory across frames and workers. Record unsupported WebGPU separately. Use an isolated browser with no user data.
 
 ## Other host bindings
 

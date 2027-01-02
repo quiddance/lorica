@@ -13,17 +13,17 @@ class Readback final : public mojom::CanvasReadback {
                     std::optional<blink::DedicatedWorkerToken> worker = {})
       : document_(frame->GetWeakDocumentPtr()), worker_(worker) {}
 
-  void Rounding(RoundingCallback reply) override;
+  void Rounding(bool audio, RoundingCallback reply) override;
 
  private:
   const content::WeakDocumentPtr document_;
   const std::optional<blink::DedicatedWorkerToken> worker_;
 };
 
-void Readback::Rounding(RoundingCallback reply) {
+void Readback::Rounding(bool audio, RoundingCallback reply) {
   auto* frame = document_.AsRenderFrameHostIfValid();
   std::move(reply).Run(frame && resolver
-                           ? resolver(frame, worker_ ? &*worker_ : nullptr)
+                           ? resolver(frame, worker_ ? &*worker_ : nullptr, audio)
                            : 0);
 }
 

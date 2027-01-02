@@ -8,6 +8,10 @@ description = "Embeddable Eidos controls for Lorica hosts"
 repository = "https://github.com/quiddance/lorica"
 publish = false
 
+[features]
+# Enable only in hosts that wire offline audio and analyser output.
+audio-readbacks = []
+
 [dependencies]
 eidos = { git = "https://github.com/quiddance/eidos", rev = "a8f8baba3d4940979a0a04aa6f8ffd868135999a" }
 serde = { version = "1", features = ["derive"] }

@@ -1,0 +1,7 @@
+module lorica.mojom;
+
+// Synchronous canvas APIs need the decision before returning. The browser
+// infers the binding from the caller. No URL or pixels cross this pipe.
+interface CanvasReadback {
+  [Sync] Rounding() => (uint64 choices);
+};

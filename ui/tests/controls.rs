@@ -421,7 +421,7 @@ fn expanded_catalog_preserves_selection_and_skips_unavailable_sources() {
 
 #[test]
 fn panel_back_leaves_details_before_returning_to_the_host() {
-    let mut ui = App::new(lorica_ui::page_panel);
+    let mut ui = App::new(|| lorica_ui::page_panel_with_title("Browser protection"));
     let mut state = snapshot();
     state.site = Some(Site {
         host: "shop.example".into(),
@@ -437,6 +437,15 @@ fn panel_back_leaves_details_before_returning_to_the_host() {
     });
     assert_eq!(update(&mut ui, &state), 1);
     assert!(contains(&ui, "shop.example"));
+    assert!(contains(&ui, "Browser protection"));
+    assert!(
+        ui.inspect()
+            .iter()
+            .any(|n| n.label == "Back, Browser protection, shop.example")
+    );
+    let mut default_panel = App::new(lorica_ui::page_panel);
+    assert_eq!(update(&mut default_panel, &state), 1);
+    assert!(contains(&default_panel, "Site protection"));
     state.advanced = Some(Default::default());
     assert_eq!(update(&mut ui, &state), 1);
     assert_eq!(event(&mut ui, "Advanced protection", None), 1);
@@ -451,6 +460,7 @@ fn panel_back_leaves_details_before_returning_to_the_host() {
     assert_eq!(event(&mut ui, "Back", None), 1);
     assert_eq!(intents(&mut ui), [Action::Inspect(false)]);
     assert!(contains(&ui, "Protect this site"));
+    assert!(contains(&ui, "Browser protection"));
     assert_eq!(event(&mut ui, "Back", None), 1);
     assert_eq!(intents(&mut ui), [Action::Back]);
     state.site.as_mut().unwrap().host = "other.example".into();

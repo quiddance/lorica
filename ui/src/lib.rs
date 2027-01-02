@@ -1015,7 +1015,7 @@ fn options(ui: &mut Ui, expanded: Signal<bool>, state: Model, panel: bool) {
     );
 }
 
-fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
+fn site_controls(ui: &mut Ui, model: Model, nav: Navigation, title: &'static str) {
     let expanded = signal(false);
     let open_settings = expanded.clone();
     let state = model.clone();
@@ -1027,9 +1027,8 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
             ui.column(style! {gap:10}, |ui| {
                 if let Some(panel) = overview.panel.clone() {
                     let sink = ui.host_intents();
-                    let button = panel_heading(ui, "Site protection", Some(panel), move || {
-                        send(&sink, Action::Back)
-                    });
+                    let button =
+                        panel_heading(ui, title, Some(panel), move || send(&sink, Action::Back));
                     if overview.returning.get() == View::Overview {
                         button.request_focus();
                     }
@@ -1041,7 +1040,7 @@ fn site_controls(ui: &mut Ui, model: Model, nav: Navigation) {
                             if overview.panel.is_some() {
                                 "Protect this site"
                             } else {
-                                "Site protection"
+                                DEFAULT_TITLE
                             },
                             &state,
                             Snapshot::protecting,
@@ -1500,10 +1499,12 @@ enum Surface {
     Panel,
 }
 
-fn surface(surface: Surface) -> Ui {
+const DEFAULT_TITLE: &str = "Site protection";
+
+fn surface(surface: Surface, title: &'static str) -> Ui {
     let site = surface != Surface::Privacy;
     let mut ui = Ui::new(
-        "Site protection",
+        title,
         "dev.quiddance.lorica",
         if site { 252. } else { 420. },
         180.,
@@ -1571,7 +1572,7 @@ fn surface(surface: Surface) -> Ui {
             };
             ui.column(style! {gap:if site { 6 } else { 0 }}, |ui| {
                 if site {
-                    site_controls(ui, state.clone(), nav.clone());
+                    site_controls(ui, state.clone(), nav.clone(), title);
                 } else {
                     privacy_controls(ui, state.clone(), nav.clone());
                 }
@@ -1596,16 +1597,28 @@ fn surface(surface: Surface) -> Ui {
 
 /// Mount in the host's Privacy group. The host supplies its exception editor.
 pub fn privacy() -> Ui {
-    surface(Surface::Privacy)
+    privacy_with_title(DEFAULT_TITLE)
 }
+
+/// As [`privacy`], with the host's static name for the settings surface.
+pub fn privacy_with_title(title: &'static str) -> Ui {
+    surface(Surface::Privacy, title)
+}
+
 /// Mount under the host's current document title and dispose on navigation.
 pub fn page() -> Ui {
-    surface(Surface::Page)
+    surface(Surface::Page, DEFAULT_TITLE)
 }
 
 /// A complete document panel with its own host title and Back control.
 /// Handle `Action::Back` by returning to the calling menu. Nested views
 /// navigate locally. Dispose the panel when the document changes.
 pub fn page_panel() -> Ui {
-    surface(Surface::Panel)
+    page_panel_with_title(DEFAULT_TITLE)
+}
+
+/// As [`page_panel`], with the host's static name in the heading and Back label.
+/// Use a short interface string, never a value supplied by a page.
+pub fn page_panel_with_title(title: &'static str) -> Ui {
+    surface(Surface::Panel, title)
 }

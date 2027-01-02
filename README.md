@@ -127,6 +127,7 @@ The host owns HTTPS, timeouts, cancellation and signing infrastructure. Use a fi
 
 The separate [lorica-ui](ui) crate provides native [Eidos](https://github.com/quiddance/eidos) controls for settings and individual pages. The filter engine has no UI dependency. The pinned Eidos revision has no declared license. Confirm your rights to distribute Eidos separately.
 
+* Hosts can supply a short static product name with `privacy_with_title` and `page_panel_with_title`. The panel uses it in the visible heading and accessible Back label. The default factories retain **Site protection**.
 * Mount `lorica_ui::privacy()` once inside an existing settings group. Lorica draws the overview rows and each detail’s leading Back icon and title. Provide an exception editor when the user selects **Site exceptions**.
 * For a dedicated view, mount `lorica_ui::page_panel()` when someone opens **Site protection**. The component draws its own Back control, title and host. **Blocked requests** and **Site not working?** open inside the panel. Back returns to the site overview first. Handle `Action::Back` (`{"op":"back"}`) by returning to the calling menu.
 * If your host already displays the site name and handles navigation, keep using `lorica_ui::page()`. This version never sends `Back`.

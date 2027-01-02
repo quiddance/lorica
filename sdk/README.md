@@ -211,3 +211,58 @@ simple class grammar and the SDK-only requirements. The optional
 [the Rust binding](tests/procedural.rs) and checks layer replacement, scrolling
 appends, history, modal and shadow exclusions and exhaustion. Its positional
 selectors are for that controlled fixture only.
+
+## User filters
+
+The Rust SDK exports [subscriptions](../src/subscriptions.rs). Keep one empty-by-default
+`Filters` per profile. Only explicit user actions may add or change a source. Keep these
+records out of the signed feed, bundled snapshots, pack selection, cosmetics, response
+replacements and scriptlet registry. A user subscription is unverified even over HTTPS.
+
+* Use `local` or `subscribe` with a slot from 1 through 8 and a user-selected category.
+  Reusing a slot edits it and preserves its switch. A new endpoint or subscription category
+  starts pending without the old rules. Duplicate URLs and identical domain sets in
+  the same category are rejected. Use `enable` to pause or resume and `remove` to forget.
+* Accept only UTF-8 lines like `||ads.example.com^` (that DNS name and its subdomains),
+  blank lines and comments starting with `!`. Require at least one rule and a registrable
+  domain. No flags, allow rules, regular expressions, includes or executable actions.
+  The limits per source are 128 KiB, 4,096 lines, 512 bytes per line and 2,048 distinct
+  names. Invalid edits or updates leave the previous rules intact.
+* Call `refresh` only on explicit request, on a worker serialized with source changes.
+  Clone the current filters on that worker and publish the updated snapshot after
+  the operation. Never hold the request path lock over network I/O or publish a stale
+  result after disabling or removing a source. Registration, startup, official checks
+  and page loads never trigger a refresh. Pass a streaming
+  transport for one direct HTTPS GET. The SDK requires an exact canonical URL of up to
+  1,024 bytes, a DNS host, standard port and a simple ASCII path without credentials,
+  query or fragment. It rejects redirects, changed destinations, non-200 status and
+  reads at most 128 KiB plus one byte from the returned body.
+* The **host transport** must enforce certificate and hostname validation, reject
+  redirects before following them, restrict DNS results and the actual connected peer
+  to public unicast addresses before sending, and prevent rebinding. Omit cookies,
+  credentials, referrers, service workers and ambient profile state. Require an
+  uncompressed plain-text response, cap wire bytes and headers, enforce a short total
+  timeout and report incomplete bodies as I/O errors. Leave downloads unavailable
+  without these capabilities. The SDK cannot undo a request already sent by a host.
+* Atomically persist `save` results in private storage, separate from verified caches.
+  Delete the corresponding record on removal. On startup read at most `MAX_RECORD`
+  bytes per slot (reject larger files) and call `restore` to revalidate offline.
+  Protect records from changes by other origins or profiles. They contain private
+  rules and subscription paths and are not authenticated by Lorica.
+* After the normal network check, use `matches` only for otherwise allowed ordinary
+  subresources. Pass engine-supplied canonical URLs, the live top-level policy after
+  site exceptions and temporary repairs, and the same base and regional snapshots.
+  Apply additional blocks only. Never use a match to grant a replacement. Only
+  third-party GET images, stylesheets, scripts, fonts, media and XMLHttpRequests from
+  a first-party initiator qualify. Official category exceptions still win.
+* For the optional Eidos control, set `lists.details = filters.details(&official_details)`
+  on each fresh snapshot. **Filter lists → List details** adds the slot, local or
+  user-subscription provenance, hostname only, category, switch and update outcome.
+  Keep the official summary and Update now action scoped to official lists. Source
+  management and user-initiated refresh belong to the embedder.
+
+Quiddance, Apache-2.0, QUI-717, 2 January 2027. Independent implementation using the
+ticket requirements and Lorica d8ef4d5 network policy and list control. The
+[SDK fixtures](tests/subscriptions.rs) exercise synthetic streams and private record
+round trips. The [Eidos test](../ui/tests/controls.rs) uses the same status fixture.
+Live transport, profile storage, native rendering and Aven integration remain separate.

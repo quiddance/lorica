@@ -669,3 +669,33 @@ fn advanced_controls_wait_for_confirmation_and_follow_capabilities() {
     assert!(contains(&ui, "Site exceptions"));
     assert!(intents(&mut ui).is_empty());
 }
+
+#[test]
+fn list_details_distinguish_user_sources_without_exposing_paths() {
+    let mut ui = App::new(lorica_ui::privacy);
+    let mut s = snapshot();
+    s.lists = Some(lorica_ui::Lists {
+        summary: "Filter status".into(),
+        details: include_str!("../../sdk/tests/user-details.txt")
+            .trim_end()
+            .into(),
+        can_update: false,
+    });
+    assert_eq!(update(&mut ui, &s), 1);
+    assert_eq!(event(&mut ui, "Filter lists", None), 1);
+    assert!(!contains(&ui, "lists.example.com"));
+    assert_eq!(event(&mut ui, "List details", None), 1);
+    for line in [
+        "EasyList · Verified",
+        "Local rules · Ads · Off",
+        "User subscription · lists.example.com",
+        "Update failed, cached rules available",
+    ] {
+        assert!(contains(&ui, line));
+    }
+    assert!(!contains(&ui, "/personal/"));
+    s.lists.as_mut().unwrap().details = "EasyList · Verified".into();
+    assert_eq!(update(&mut ui, &s), 1);
+    assert!(!contains(&ui, "User subscription"));
+    assert!(intents(&mut ui).is_empty());
+}

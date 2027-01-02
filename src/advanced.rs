@@ -21,7 +21,7 @@ pub struct AliasRequest<'a> {
     pub names: &'a [&'a str],
 }
 
-fn dns_name(name: &str) -> Option<&str> {
+pub(crate) fn dns_name(name: &str) -> Option<&str> {
     let host = name.strip_suffix('.').unwrap_or(name);
     (host.len() <= 253
         && host.split('.').all(|label| {
@@ -33,6 +33,34 @@ fn dns_name(name: &str) -> Option<&str> {
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         }))
     .then_some(host)
+}
+
+pub(crate) fn eligible(
+    base: &Snapshot,
+    lists: Selection<'_>,
+    original: &Request,
+    mut enabled: Categories,
+) -> Categories {
+    // A standalone allow rule can match even when no block matched the original name.
+    let excepted = |engine: &adblock::Engine| {
+        engine
+            .check_network_request_subset(original, true, true)
+            .exception
+            .is_some()
+    };
+    // Legacy hosts can mix EasyList Cookie into an ad engine. Its rules
+    // are inseparable there, so leave that entire category to direct checks.
+    enabled.ads = enabled.ads
+        && !base.includes_cookie_list
+        && !lists
+            .regions
+            .iter()
+            .flatten()
+            .any(|s| s.includes_cookie_list)
+        && !excepted(&base.ads)
+        && !lists.regions.iter().flatten().any(|s| excepted(&s.ads));
+    enabled.trackers = enabled.trackers && !excepted(&base.trackers);
+    enabled
 }
 
 impl AliasRequest<'_> {
@@ -69,25 +97,7 @@ impl AliasRequest<'_> {
         let Ok(original) = Request::new(self.url, self.initiator, self.kind, self.method) else {
             return Categories::default();
         };
-        // A standalone allow rule can match even when no block matched the original name.
-        let excepted = |engine: &adblock::Engine| {
-            engine
-                .check_network_request_subset(&original, true, true)
-                .exception
-                .is_some()
-        };
-        // Legacy hosts can mix EasyList Cookie into an ad engine. Its rules
-        // are inseparable there, so leave that entire category to direct checks.
-        enabled.ads = enabled.ads
-            && !base.includes_cookie_list
-            && !lists
-                .regions
-                .iter()
-                .flatten()
-                .any(|s| s.includes_cookie_list)
-            && !excepted(&base.ads)
-            && !lists.regions.iter().flatten().any(|s| excepted(&s.ads));
-        enabled.trackers = enabled.trackers && !excepted(&base.trackers);
+        enabled = eligible(base, lists, &original, enabled);
         lists.cookie = None;
         let mut hits = Categories::default();
         for name in self.names.iter().filter_map(|name| dns_name(name)) {

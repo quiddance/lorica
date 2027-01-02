@@ -393,3 +393,5 @@ AliasRequest and response provenance checks. The [fixture](tests/aliases.rs)
 counts contacts to an isolated loopback TCP listener under simulated regular,
 private, DNS-cache, redirect, proxy and Space VPN contexts. It does not establish
 native hook timing, actual proxy or tunnel routing, or resolver behavior.
+
+See [browser qualification](QUALIFICATION.md) for reproducible checks and measured limits.

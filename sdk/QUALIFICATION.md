@@ -39,3 +39,43 @@ Aven integration owns those checks. Keep them out of release claims until
 verified. Never collect raw fingerprints, page histories or screenshots here.
 
 Quiddance, Apache-2.0. LOR-43, independently authored against Lorica 360bb15.
+
+## Upgrade gate v1
+
+Run the same commands as the Linux, Windows and macOS jobs with Rust 1.96.
+
+```sh
+cargo build --manifest-path sdk/Cargo.toml --locked --example probe
+python3 sdk/tests/upgrade.py
+```
+
+The [standalone embedder](examples/probe.rs) installs 512 synthetic rules with
+no browser dependencies. The [external caller](tests/upgrade.py) resolves all
+functions declared in the reviewed header. It rejects header drift, missing
+symbols, mismatched package versions and duplicate core or SDK instances in
+Cargo's graph. Review ABI and policy changes before updating the recorded
+header digest or versions. The digest is a review trigger, not an ABI proof.
+Ad and tracker combinations, disabled operation, malformed buffers, canvas
+readback and a signed local update are exercised in the same process. Separate
+feature and no-default suites still run. Each probe has a 30-second timeout.
+
+| Debug measurement | macOS arm64 baseline | CI ceiling |
+|---|---:|---:|
+| First process library load and install | 515 ms | 3,000 ms |
+| Load and install | 2.79 ms | 100 ms |
+| Per network check including FFI, 2,000 requests | 16.7 µs | 180 µs |
+| Peak resident working set including Python | 18.55 MiB | 150 MiB |
+| 64 × 64 canvas transform, 21 frames | 0.306 ms | 6 ms |
+| CPU for 10,000 disabled calls | 2.73 ms | 80 ms |
+| Synthetic signing, verification, cache and activation | 6.99 ms | 180 ms |
+
+Measurements are medians of three fresh processes except the first load.
+Baselines were measured on a 128 GiB Mac on 2 January 2027. Ceilings allow
+for runner speed, security scanning, filesystem and CPU clock granularity.
+They catch gross regressions. Rebaseline with reviewed runs on all three
+systems before tightening. The CPU and canvas probes measure SDK work only.
+The Aven platform owners must measure physical battery drain, native frame
+pacing, production list scale and cold browser startup on target hardware.
+Mobile adapters have no CI host here and require separate owner qualification.
+
+Quiddance, Apache-2.0. LOR-44, Lorica fe8a7ad and its public SDK header.

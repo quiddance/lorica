@@ -173,3 +173,43 @@ fn offline_embedder_requires_no_ui_or_update_infrastructure() {
     lorica_select_packs(0, true, None);
     assert_eq!(request(true, 0), 1);
 }
+
+#[test]
+fn document_lifetime_spaces_private_close_and_restart() {
+    use lorica_sdk::fingerprint::BrowserSession;
+    let mut regular = BrowserSession::new(false).unwrap();
+    let mut private = BrowserSession::new(true).unwrap();
+    let mut bind = |ctx| regular.bind(ON, ctx, Surface::Graphics).unwrap();
+    let page = bind(OWNER);
+    let reload = bind(OWNER);
+    let different = bind(Context {
+        top_origin: "https://example.net/",
+        ..OWNER
+    });
+    let space = bind(Context {
+        partition: b"second",
+        ..OWNER
+    });
+    let incognito = Context {
+        private: true,
+        ..OWNER
+    };
+    let other = private.bind(ON, incognito, Surface::Graphics).unwrap();
+    assert!(regular.same_scope(page, reload));
+    for unavailable in [0, different, space, other] {
+        assert!(!regular.same_scope(page, unavailable));
+    }
+    assert!(private.same_scope(other, other));
+    drop(private);
+    let mut reopened = BrowserSession::new(true).unwrap();
+    let fresh = reopened.bind(ON, incognito, Surface::Graphics).unwrap();
+    assert!(!reopened.same_scope(other, fresh));
+    regular.retire(page);
+    assert!(!regular.same_scope(page, reload));
+    let restored = regular.bind(ON, OWNER, Surface::Graphics).unwrap();
+    assert!(regular.same_scope(reload, restored));
+    drop(regular);
+    let mut restarted = BrowserSession::new(false).unwrap();
+    let first = restarted.bind(ON, OWNER, Surface::Graphics).unwrap();
+    assert!(!restarted.same_scope(restored, first));
+}

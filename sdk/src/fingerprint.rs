@@ -25,6 +25,7 @@ pub struct Context<'a> {
 
 /// A host can request a surface only when it can enforce the decision across
 /// every exposure path, including out-of-process frames and relevant workers.
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct Policy {
     pub requested: bool,
@@ -126,6 +127,110 @@ pub extern "C" fn lorica_webgl_startup(
         }
         .enabled()
     })
+}
+
+/// Browser-process owner. A binding is a temporary reference to one active
+/// document, never a site identifier. Retire it on replacement or detachment.
+pub struct BrowserSession {
+    session: Session,
+    bindings: std::collections::HashMap<u64, Zeroizing<[u8; 32]>>,
+}
+
+impl BrowserSession {
+    pub fn new(private: bool) -> Result<Self, getrandom::Error> {
+        Ok(Self {
+            session: Session::new(private)?,
+            bindings: Default::default(),
+        })
+    }
+
+    pub fn bind(&mut self, policy: Policy, context: Context<'_>, surface: Surface) -> Option<u64> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // Never recycle a stale reference, even across private session close.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let scope = self.session.scope(policy, context, surface)?;
+        let id = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| v.checked_add(1))
+            .ok()?;
+        self.bindings.insert(id, scope.key);
+        Some(id)
+    }
+
+    pub fn retire(&mut self, binding: u64) {
+        self.bindings.remove(&binding);
+    }
+
+    /// Compare only in the browser process. Clients may inherit a live
+    /// document binding, but cannot supply their own origin or partition.
+    pub fn same_scope(&self, first: u64, second: u64) -> bool {
+        matches!((self.bindings.get(&first), self.bindings.get(&second)),
+                 (Some(a), Some(b)) if a == b)
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn lorica_session_open(private: bool) -> *mut BrowserSession {
+    BrowserSession::new(private).map_or(std::ptr::null_mut(), |s| Box::into_raw(Box::new(s)))
+}
+
+/// # Safety
+/// Pass the live result of open exactly once on the owning browser sequence, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lorica_session_close(session: *mut BrowserSession) {
+    if !session.is_null() {
+        drop(unsafe { Box::from_raw(session) });
+    }
+}
+
+/// # Safety
+/// Session access must be exclusive on the owning sequence. Origin is a
+/// NUL-terminated canonical origin. Partition points to len readable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lorica_bind_graphics(
+    session: *mut BrowserSession,
+    private: bool,
+    partition: *const u8,
+    len: usize,
+    origin: *const std::ffi::c_char,
+    policy: Policy,
+) -> u64 {
+    let Some(owner) = (unsafe { session.as_mut() }) else {
+        return 0;
+    };
+    if partition.is_null() || !(1..=4096).contains(&len) || origin.is_null() {
+        return 0;
+    }
+    let Ok(top_origin) = (unsafe { std::ffi::CStr::from_ptr(origin) }).to_str() else {
+        return 0;
+    };
+    let partition = unsafe { std::slice::from_raw_parts(partition, len) };
+    owner
+        .bind(
+            policy,
+            Context {
+                partition,
+                top_origin,
+                private,
+            },
+            Surface::Graphics,
+        )
+        .unwrap_or(0)
+}
+
+/// # Safety
+/// Pass a live, exclusively borrowed session on the owning sequence or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lorica_retire_binding(session: *mut BrowserSession, binding: u64) {
+    if let Some(owner) = unsafe { session.as_mut() } {
+        owner.retire(binding);
+    }
+}
+
+/// # Safety
+/// Pass a live session on the owning sequence or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn lorica_same_scope(session: *const BrowserSession, a: u64, b: u64) -> bool {
+    unsafe { session.as_ref() }.is_some_and(|s| s.same_scope(a, b))
 }
 
 #[cfg(test)]

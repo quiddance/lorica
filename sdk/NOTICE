@@ -1,7 +1,7 @@
 Lorica browser SDK
 Copyright 2026 Quiddance, LLC
 
-Includes modified runtime and Chromium adapter sources from Aven.
+Includes modified runtime, Swift and Chromium adapter sources from Aven.
 Copyright 2026 Quiddance, LLC
 Licensed under the Apache License, Version 2.0.
 No artwork or trademark rights are included.

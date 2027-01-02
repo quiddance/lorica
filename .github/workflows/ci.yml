@@ -28,6 +28,12 @@ jobs:
       - run: cargo +1.96.0 clippy --manifest-path sdk/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo +1.96.0 test --manifest-path sdk/Cargo.toml --locked
       - run: cargo +1.96.0 test --manifest-path sdk/Cargo.toml --locked --no-default-features
+      - name: Check browser host compatibility and cost
+        run: |
+          cargo +1.96.0 build --manifest-path sdk/Cargo.toml --locked --example probe
+          python sdk/tests/upgrade.py
+        env:
+          RUSTUP_TOOLCHAIN: "1.96.0"
       - name: Exercise browser bindings
         if: runner.os == 'macOS'
         run: |

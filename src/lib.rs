@@ -19,6 +19,8 @@ pub mod cosmetic;
 pub mod navigation;
 pub mod packs;
 #[cfg(feature = "advanced")]
+pub mod replacements;
+#[cfg(feature = "advanced")]
 pub mod scriptlets;
 pub mod update;
 

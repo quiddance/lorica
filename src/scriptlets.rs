@@ -5,7 +5,7 @@ use crate::navigation::web;
 use std::num::NonZeroU128;
 
 /// Only canonical HTTPS origins, including the trailing slash, are accepted.
-fn valid_origin(origin: &str) -> bool {
+pub(crate) fn valid_origin(origin: &str) -> bool {
     origin.len() <= 272
         && origin.starts_with("https://")
         && web(origin).is_some_and(|url| {

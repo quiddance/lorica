@@ -266,3 +266,34 @@ ticket requirements and Lorica d8ef4d5 network policy and list control. The
 [SDK fixtures](tests/subscriptions.rs) exercise synthetic streams and private record
 round trips. The [Eidos test](../ui/tests/controls.rs) uses the same status fixture.
 Live transport, profile storage, native rendering and Aven integration remain separate.
+
+## Third-party storage
+
+[storage::Session](src/storage.rs) is opt-in. Own one per live profile, native
+partition and regular or private session. Never reuse a session on restart.
+Only call access for live cross-site embeds whose entire ancestor chain the
+engine can classify. Supply canonical origins and a unique non-recycled
+top-document token. The key combines the schemeful top site and exact embedded
+origin. Same-site or unknown inputs are rejected. Leave first parties on their
+normal engine path.
+
+Recheck native permissions separately for each cookie, DOM store, worker and
+cache operation. A block wins. Granted delegates to the native grant for that
+exact context and API. Never create a grant or copy data between stores.
+Partition requires a fresh memory-only native handle covering all channels,
+including network and worker access. Deny if creation fails or either limit
+(256 stores, 256 owners per store) is reached. Hosts without complete isolation
+must keep this feature unavailable.
+
+Validate event liveness and generation before acting. On owner logout call
+forget. On trusted profile-level revocation call revoke on the affected session.
+Invalidate outstanding access and revoke native grants where appropriate.
+On document destruction or renderer loss
+call close. Drop must invalidate all derived handles and release only the
+temporary store. Never clear an origin or profile broadly. After a crash abandon
+all handles and start empty.
+
+Quiddance, 2 January 2027. QUI-718 and the QUI-423 cookie assessment informed
+the policy. [Synthetic tests](tests/storage.rs) use owned Rust handles. Native
+storage isolation, crash behavior and real payment and login flows remain
+unverified.

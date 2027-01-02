@@ -166,6 +166,13 @@ impl Binding {
         if !live.active_top_level || !live.enabled.blocked() || !live.auto_hide {
             return self.clear(host, Outcome::Cleared);
         }
+        let active = program.rules.iter().filter(|rule| match rule.category {
+            Category::Ads => live.enabled.ads,
+            Category::Trackers => live.enabled.trackers,
+        });
+        if active.clone().next().is_none() {
+            return self.clear(host, Outcome::Cleared);
+        }
         let now = Instant::now();
         if now.duration_since(self.start) >= Duration::from_secs(1) {
             self.start = now;
@@ -194,16 +201,12 @@ impl Binding {
             {
                 continue;
             }
-            for rule in &program.rules {
+            for rule in active.clone() {
                 if self.evaluations >= EVALUATIONS {
                     return self.exhaust(host);
                 }
                 self.evaluations += 1;
-                let enabled = match rule.category {
-                    Category::Ads => live.enabled.ads,
-                    Category::Trackers => live.enabled.trackers,
-                };
-                if !enabled || !has(node.classes, &rule.class) {
+                if !has(node.classes, &rule.class) {
                     continue;
                 }
                 let matched = match &rule.test {

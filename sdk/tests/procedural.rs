@@ -214,9 +214,53 @@ fn local_chromium() {
             Live { mutations, ..LIVE },
             &mut page,
         );
-        writeln!(stdin, "{}", serde_json::to_string(&page.layer).unwrap()).unwrap();
+        let patch = (page.writes > 0).then_some(page.layer);
+        writeln!(stdin, "{}", serde_json::to_string(&patch).unwrap()).unwrap();
         passes += 1;
     }
     assert!(child.wait().unwrap().success());
     assert!(passes > 10);
+}
+
+#[test]
+fn disabled_rules_do_not_scan_or_starve_other_categories() {
+    let mut page = Page {
+        nodes: vec![Some(AD); MAX_NODES + 1],
+        ..Default::default()
+    };
+    let mut b = Binding::new(LIVE.token);
+    let live = Live {
+        enabled: Categories {
+            ads: false,
+            trackers: true,
+        },
+        ..LIVE
+    };
+    let mut lines = [(Ads, ".card:has-text(Sponsored)"); 32];
+    let ads = Program::compile(NEWS, &lines).unwrap();
+    // A scan would exhaust both the node and mutation budgets.
+    assert_eq!(
+        b.apply(
+            Some(&ads),
+            Live {
+                mutations: usize::MAX,
+                ..live
+            },
+            &mut page
+        ),
+        Outcome::Cleared
+    );
+    page.nodes.pop();
+    lines[31] = (Trackers, ".item:has-text(Tracker)");
+    page.nodes[0] = Some(Candidate {
+        text: "Tracker",
+        ..AD
+    });
+    let mixed = Program::compile(NEWS, &lines).unwrap();
+    for _ in 0..2 {
+        assert_eq!(b.apply(Some(&mixed), live, &mut page), Outcome::Applied(1));
+        assert_eq!(page.layer, [0]);
+    }
+    assert_eq!(b.apply(Some(&ads), live, &mut page), Outcome::Cleared);
+    assert!(page.layer.is_empty());
 }

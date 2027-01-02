@@ -3,10 +3,10 @@
 // use private node handles and an isolated, replaceable layer.
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
-const lines = require("node:readline").createInterface({ input: process.stdin });
-const replies = lines[Symbol.asyncIterator]();
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM_HEADLESS_SHELL});
+  const lines = require("node:readline").createInterface({ input: process.stdin });
+  const replies = lines[Symbol.asyncIterator]();
   try {
     const page = await browser.newPage({serviceWorkers: "block"});
     await page.route("**/*", route => route.request().url() === "https://news.test/"
@@ -23,8 +23,8 @@ const replies = lines[Symbol.asyncIterator]();
       const layer = new CSSStyleSheet();
       document.adoptedStyleSheets = [layer];
       window.apply = ids => {
-        layer.replaceSync(ids.map(i => `main > :nth-child(${i+1}){display:none!important}`).join("\n"));
-        return [...document.querySelector("main").children].filter(n => !n.offsetHeight).length;
+        if (ids !== null) layer.replaceSync(ids.map(i => `main > :nth-child(${i+1}){display:none!important}`).join("\n"));
+        return [...document.querySelector("main").children].filter(n => getComputedStyle(n).display === "none").length;
       };
     });
     async function pass(enabled = true, mutations = 1) {
@@ -41,6 +41,7 @@ const replies = lines[Symbol.asyncIterator]();
       const {value} = await replies.next();
       return page.evaluate(ids=>window.apply(ids),JSON.parse(value));
     }
+    assert.equal(await pass(false),0);
     assert.equal(await pass(),2);
     for (let i=0;i<5;i++) {
       await page.evaluate(() => {

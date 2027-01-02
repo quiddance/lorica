@@ -297,3 +297,33 @@ Quiddance, 2 January 2027. QUI-718 and the QUI-423 cookie assessment informed
 the policy. [Synthetic tests](tests/storage.rs) use owned Rust handles. Native
 storage isolation, crash behavior and real payment and login flows remain
 unverified.
+
+## Temporary redirect storage
+
+Use [hops::Chain](../src/hops.rs) only with complete native isolation and a
+trusted classification of an unavoidable automatic tracking intermediary.
+Keep this experiment off by default. A fresh partition can disrupt stateful
+redirects. Leave known authentication, checkout, download, history, retry,
+body-bearing and user-directed flows on the native path throughout the chain.
+
+Create one chain per live navigation with its globally unique token and original
+source. Never carry a chain to a new tab or profile. Before each outgoing hop,
+supply the real method, consecutive ordinal starting at one and canonical URL.
+Set automatic_tracker only for a confirmed eligible top-level hop after all
+site exceptions. Use a new memory-only native store for every temporary route.
+Keep ordinary destination sessions intact. Native ends the experiment for the
+rest of that navigation. Ignore stale callbacks without initiating a request.
+The SDK holds at most one handle and accepts at most eight temporary hops.
+
+Before advancing, quiesce previous access. On deliberate interaction or an
+unexpected authentication transition call retain for the active token and
+ordinal. Hand the isolated handle to that document for its remaining lifetime.
+Never copy it into a regular store or replay the request. Drop the chain on
+completion, timeout, tab destruction or cancellation. Dropping a temporary
+handle must invalidate derived access and release only its memory. Do not
+restore this state after a crash.
+
+Quiddance, 2 January 2027. LOR-40 (QUI-719), QUI-424 and Lorica 62e35a5
+navigation policy. [Synthetic chains](tests/hops.rs) exercise ownership and
+routing. Native browser storage, cross-window navigation and live authentication
+remain unverified.

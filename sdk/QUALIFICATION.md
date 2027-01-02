@@ -73,7 +73,7 @@ Measurements are medians of three fresh processes except the first load.
 Baselines were measured on a 128 GiB Mac on 2 January 2027. Ceilings allow
 for runner speed, security scanning, filesystem and CPU clock granularity.
 They catch gross regressions. Rebaseline with reviewed runs on all three
-systems before tightening. The CPU and canvas probes measure SDK work only.
+systems before tightening. The CPU and canvas timings include Python and FFI overhead.
 The Aven platform owners must measure physical battery drain, native frame
 pacing, production list scale and cold browser startup on target hardware.
 Mobile adapters have no CI host here and require separate owner qualification.

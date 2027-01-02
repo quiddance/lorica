@@ -10,6 +10,22 @@ use std::num::NonZeroU128;
 
 pub const MAX_BYTES: usize = 4096;
 
+const REVIEWED: &[&str] = &[
+    "gbraid",
+    "wbraid",
+    "srsltid",
+    "yclid",
+    "li_fat_id",
+    "irclickid",
+    "epik",
+    "sc_click_id",
+];
+
+/// Explicit opt-in to the reviewed packaged rules only. No downloaded input.
+pub fn extended(request: Navigation<'_>, allowed: impl FnMut(&str) -> bool) -> Option<String> {
+    protect_with(request, REVIEWED, 2, allowed)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rules {
@@ -65,17 +81,7 @@ impl Catalog {
             || !fresh(next.issued_at, now)
             || next.clicks.len() > 32
             || next.clicks.iter().enumerate().any(|(i, name)| {
-                !matches!(
-                    name.as_str(),
-                    "gbraid"
-                        | "wbraid"
-                        | "srsltid"
-                        | "yclid"
-                        | "li_fat_id"
-                        | "irclickid"
-                        | "epik"
-                        | "sc_click_id"
-                ) || next.clicks[..i].contains(name)
+                !REVIEWED.contains(&name.as_str()) || next.clicks[..i].contains(name)
             })
         {
             return Err(Error::Bundle);

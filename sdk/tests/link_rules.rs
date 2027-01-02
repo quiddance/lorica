@@ -156,3 +156,75 @@ fn exempt_targets_remain_exact() {
         .is_none()
     );
 }
+
+#[test]
+fn packaged_hook_requires_each_site_and_can_be_withdrawn() {
+    use lorica_sdk::{lorica_navigation, lorica_navigation_extended};
+    use std::ffi::{CString, c_void};
+    unsafe extern "C" fn allow(p: *const c_void, data: *const u8, n: usize) -> bool {
+        let excluded = unsafe { &*p.cast::<String>() };
+        unsafe { std::slice::from_raw_parts(data, n) != excluded.as_bytes() }
+    }
+    let inner = wrap(TUMBLR, URL);
+    let outer = wrap(REDDIT, &inner);
+    let original = CString::new(outer.as_str()).unwrap();
+    let source = c"https://news.example.com/";
+    let mut out = [0; 8192];
+    for extended in [false, true, false] {
+        let len = if extended {
+            for exempt in [request(URL).source, &outer, &inner, URL, RESULT] {
+                let exempt = exempt.to_string();
+                let n = unsafe {
+                    lorica_navigation_extended(
+                        source.as_ptr(),
+                        original.as_ptr(),
+                        c"GET".as_ptr(),
+                        std::ptr::from_ref(&exempt).cast(),
+                        Some(allow),
+                        out.as_mut_ptr(),
+                        out.len(),
+                    )
+                };
+                assert_eq!(n, 0);
+            }
+            let none = String::new();
+            unsafe {
+                lorica_navigation_extended(
+                    source.as_ptr(),
+                    original.as_ptr(),
+                    c"GET".as_ptr(),
+                    std::ptr::from_ref(&none).cast(),
+                    Some(allow),
+                    out.as_mut_ptr(),
+                    out.len(),
+                )
+            }
+        } else {
+            unsafe {
+                lorica_navigation(
+                    source.as_ptr(),
+                    original.as_ptr(),
+                    c"GET".as_ptr(),
+                    true,
+                    true,
+                    true,
+                    out.as_mut_ptr(),
+                    out.len(),
+                )
+            }
+        };
+        assert_eq!(&out[..len], if extended { RESULT.as_bytes() } else { &[] });
+    }
+    let n = unsafe {
+        lorica_navigation_extended(
+            source.as_ptr(),
+            original.as_ptr(),
+            c"GET".as_ptr(),
+            std::ptr::null(),
+            None,
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    };
+    assert_eq!(n, 0);
+}

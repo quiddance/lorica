@@ -52,8 +52,9 @@ void NavigationPrivacy::Start(content::NavigationHandle& handle) {
 }
 
 void NavigationPrivacy::Prepare(content::NavigationHandle& handle,
-                                Allowed allowed) {
-  if (!handle.IsInPrimaryMainFrame() || handle.IsSameDocument() ||
+                                Allowed allowed,
+                                decltype(&lorica_navigation_extended) extended) {
+  if (!allowed || !handle.IsInPrimaryMainFrame() || handle.IsSameDocument() ||
       !handle.IsRendererInitiated() || !handle.HasUserGesture() ||
       handle.IsFormSubmission() || handle.WasStartedFromContextMenu() ||
       handle.IsHistory() || handle.WasServerRedirect() ||
@@ -75,10 +76,19 @@ void NavigationPrivacy::Prepare(content::NavigationHandle& handle,
   if (!allowed(source))
     return;
   std::array<uint8_t, 8192> bytes;
-  const size_t n =
-      lorica_navigation(source.spec().c_str(), original.spec().c_str(),
-                              handle.GetRequestMethod().c_str(), true, true,
-                              true, bytes.data(), bytes.size());
+  auto permit = [](const void* context, const uint8_t* data, size_t size) {
+    const std::string_view raw(reinterpret_cast<const char*>(data), size);
+    const GURL url(raw);
+    return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && url.spec() == raw &&
+           (*static_cast<const Allowed*>(context))(url);
+  };
+  const size_t n = extended
+      ? extended(source.spec().c_str(), original.spec().c_str(),
+                 handle.GetRequestMethod().c_str(), &allowed, permit,
+                 bytes.data(), bytes.size())
+      : lorica_navigation(source.spec().c_str(), original.spec().c_str(),
+                          handle.GetRequestMethod().c_str(), true, true, true,
+                          bytes.data(), bytes.size());
   if (n == 0 || n > bytes.size())
     return;
   const std::string_view text(reinterpret_cast<const char*>(bytes.data()), n);
@@ -86,7 +96,8 @@ void NavigationPrivacy::Prepare(content::NavigationHandle& handle,
   if (!target.is_valid() || !target.SchemeIsHTTPOrHTTPS() ||
       target.spec() != text || target == original || !allowed(target))
     return;
-  pending_.try_emplace(handle.GetNavigationId(), Link{original, target});
+  pending_.try_emplace(handle.GetNavigationId(),
+                       Link{original, target, extended ? allowed : nullptr});
 }
 
 std::unique_ptr<blink::URLLoaderThrottle>
@@ -101,8 +112,18 @@ NavigationPrivacy::CreateThrottle(int64_t id, const GURL& url, bool upgrade) {
     GURL::Replacements replacements;
     replacements.SetSchemeStr("https");
     target = target.ReplaceComponents(replacements);
-    if (cleaned)
-      entry->second.target = target;
+    if (cleaned) {
+      if (entry->second.allowed &&
+          (!target.is_valid() || !entry->second.allowed(target))) {
+        // Drop cleanup and its retry, preserving independent HTTPS policy.
+        pending_.erase(entry);
+        if (!lorica_should_upgrade(url.spec().c_str()))
+          return nullptr;
+        target = url.ReplaceComponents(replacements);
+      } else {
+        entry->second.target = target;
+      }
+    }
   }
   if (target == url || !target.is_valid())
     return nullptr;

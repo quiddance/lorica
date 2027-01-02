@@ -25,7 +25,7 @@ fn crops_redraws_channel_orders_and_padding() {
                     .sum::<u16>()
                     <= 1
             );
-            if q[3] == 0 {
+            if q[3] != 255 {
                 assert_eq!(p, q);
             }
         }
@@ -52,6 +52,7 @@ fn invalid_or_disabled_never_writes() {
         (1, 2, 2, 7, 0),
         (1, 2, 2, 9, 0),
         (1, 2, 2, 8, 2),
+        (1, 2, 2, 16, 3),
         (1, 2, 2, 8, 255),
         (1, usize::MAX, 2, 8, 1),
         (1, 2, usize::MAX, usize::MAX, 0),
@@ -80,4 +81,37 @@ fn half_float_endpoints_and_hdr() {
     let once = values.clone();
     assert!(pattern.apply(&mut values, 3, 1, 24, Format::RgbaF16));
     assert_eq!(values, once);
+}
+
+#[test]
+fn single_precision_matches_bytes_and_skips_invalid_or_translucent_colors() {
+    let pattern = CanvasPattern::from_choices(0x6f5ab39dc1493be2).unwrap();
+    let mut bytes: Vec<_> = (0..=255u8).flat_map(|b| [57, 103, b, 255]).collect();
+    let mut floats: Vec<_> = bytes
+        .iter()
+        .flat_map(|v| (f32::from(*v) / 255.0).to_ne_bytes())
+        .collect();
+    assert!(pattern.apply(&mut bytes, 256, 1, 1024, Format::Rgba8));
+    assert!(pattern.apply(&mut floats, 256, 1, 4096, Format::RgbaF32));
+    for (sample, b) in floats.chunks_exact(4).zip(bytes) {
+        assert_eq!(
+            f32::from_ne_bytes(sample.try_into().unwrap()),
+            f32::from(b) / 255.0
+        );
+    }
+    for (color, alpha) in [
+        (f32::NAN, 1.0f32),
+        (-0.1, 1.0),
+        (1.1, 1.0),
+        (0.5, 0.8),
+        (f32::INFINITY, 1.0),
+    ] {
+        let mut p: Vec<_> = [color, 0.25, 0.5, alpha]
+            .into_iter()
+            .flat_map(f32::to_ne_bytes)
+            .collect();
+        let raw = p.clone();
+        assert!(pattern.apply(&mut p, 1, 1, 16, Format::RgbaF32));
+        assert_eq!(raw, p);
+    }
 }

@@ -1,6 +1,6 @@
 //! Canvas protection acts on caller-owned, unpremultiplied output buffers.
-//! Channels are grouped into stable pairs. A read followed by a write and
-//! another read cannot accumulate errors, even after cropping or a row flip.
+//! Round only opaque pixels to avoid accumulating premultiplication errors.
+//! Reapplying the transform to its own output is idempotent.
 use super::fingerprint::BrowserSession;
 
 #[derive(Clone, Copy)]
@@ -9,6 +9,7 @@ pub enum Format {
     Rgba8,
     Bgra8,
     RgbaF16,
+    RgbaF32,
 }
 
 /// A public pattern of rounding choices, separate from the private session
@@ -48,10 +49,10 @@ impl CanvasPattern {
         stride: usize,
         format: Format,
     ) -> bool {
-        let pixel = if matches!(format, Format::RgbaF16) {
-            8
-        } else {
-            4
+        let pixel = match format {
+            Format::Rgba8 | Format::Bgra8 => 4,
+            Format::RgbaF16 => 8,
+            Format::RgbaF32 => 16,
         };
         let Some(row) = width.checked_mul(pixel) else {
             return false;
@@ -75,7 +76,7 @@ impl CanvasPattern {
                         0
                     };
                     for p in line[..row].chunks_exact_mut(4) {
-                        if p[3] == 0 {
+                        if p[3] != 255 {
                             continue;
                         }
                         if let Some((channel, value)) = self.adjust([p[swap], p[1], p[2 - swap]]) {
@@ -83,10 +84,28 @@ impl CanvasPattern {
                         }
                     }
                 }
+                Format::RgbaF32 => {
+                    for p in line[..row].chunks_exact_mut(16) {
+                        let channel =
+                            |i: usize| f32::from_ne_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+                        if channel(12) != 1.0 {
+                            continue;
+                        }
+                        let rgb = [channel(0), channel(4), channel(8)];
+                        if !rgb.iter().all(|v| (0.0..=1.0).contains(v)) {
+                            continue;
+                        }
+                        let bytes = rgb.map(|v| (v * 255.0).round() as u8);
+                        if let Some((i, value)) = self.adjust(bytes) {
+                            p[4 * i..4 * i + 4]
+                                .copy_from_slice(&(f32::from(value) / 255.0).to_ne_bytes());
+                        }
+                    }
+                }
                 Format::RgbaF16 => {
                     for p in line[..row].chunks_exact_mut(8) {
                         let bits = |i: usize| u16::from_ne_bytes([p[i], p[i + 1]]);
-                        if bits(6) & 0x7fff == 0 {
+                        if bits(6) != 0x3c00 {
                             continue;
                         }
                         let [r, g, b] = [bits(0), bits(2), bits(4)];
@@ -156,6 +175,7 @@ pub unsafe extern "C" fn lorica_canvas_read(
         0 => Format::Rgba8,
         1 => Format::Bgra8,
         2 => Format::RgbaF16,
+        3 => Format::RgbaF32,
         _ => return false,
     };
     pattern.apply(

@@ -46,6 +46,9 @@ bool Apply(uint64_t choices, const SkPixmap& pixels) {
     case kRGBA_F16_SkColorType:
       format = 2;
       break;
+    case kRGBA_F32_SkColorType:
+      format = 3;
+      break;
     default:
       return false;
   }

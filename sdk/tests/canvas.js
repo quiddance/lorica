@@ -22,6 +22,11 @@ async function loricaCanvasProbe(canvas, enabled) {
   ensure(equal(ctx.getImageData(11, 1, 48, 1).data, read.slice(44, 236)), "crop");
   ensure(ctx.getImageData(-1, -1, 1, 1).data.every(v => !v), "padding");
   ensure(equal(read, ctx.getImageData(0, 0, 128, 4).data), "repeat");
+  for (const pixelFormat of ["rgba-float16", "rgba-float32"]) {
+    const image = ctx.getImageData(0, 0, 128, 4, {pixelFormat});
+    ensure(image.pixelFormat === pixelFormat, "format");
+    ensure(image.data.every((v,i) => Math.round(v * 255) === read[i]), pixelFormat);
+  }
   const url = canvas.toDataURL?.();
   const blob = exportPng();
   ctx.clearRect(0, 0, 128, 4);
@@ -29,6 +34,13 @@ async function loricaCanvasProbe(canvas, enabled) {
   ensure(equal(await blob, await exportPng()), "blob");
   ensure(url === canvas.toDataURL?.(), "url");
   ensure(equal(read, ctx.getImageData(0, 0, 128, 4).data), "redraw");
+  input.data.set([57, 103, 129, 127]);
+  ctx.putImageData(input, 0, 0);
+  const translucent = ctx.getImageData(0, 0, 1, 1);
+  for (let i=0; i<5; ++i) {
+    ctx.putImageData(translucent, 0, 0);
+    ensure(equal(translucent.data, ctx.getImageData(0, 0, 1, 1).data), "alpha");
+  }
   return Array.from(read.slice(0, 512)).join();
 }
 

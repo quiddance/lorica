@@ -21,7 +21,6 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
-#include "lorica_canvas_broker.h"
 #include "lorica_sdk.h"
 #include "lorica_workers.h"
 #include "url/origin.h"
@@ -192,7 +191,6 @@ Tab::Tab(content::WebContents* contents, Space space, Bound observed)
       owner_(Owner::Get(contents->GetBrowserContext()).weak()),
       space_(space),
       observed_(observed) {
-  InstallCanvasResolver(&Tab::CanvasChoices);
   Refresh();
 }
 

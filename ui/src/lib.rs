@@ -719,7 +719,7 @@ fn advanced_controls(ui: &mut Ui, model: &Model) {
             (_, false, true) => "Restart to turn on.",
             _ => "Changes require a restart.",
         };
-        format!("Limits canvas and WebGL fingerprinting. {status}")
+        format!("Limits graphics fingerprinting. {status}")
     });
 }
 

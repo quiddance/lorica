@@ -22,6 +22,8 @@ pub mod packs;
 pub mod replacements;
 #[cfg(feature = "advanced")]
 pub mod scriptlets;
+#[cfg(feature = "advanced")]
+pub mod subscriptions;
 pub mod update;
 
 /// A list's category determines both its switch and its exception scope.

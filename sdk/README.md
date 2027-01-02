@@ -128,3 +128,43 @@ The optional [Swift package](../Package.swift) provides `LoricaPreferences` for 
 ## Source and license
 
 The integration package adapts Quiddance's Apache-2.0 browser integration into reusable components. See [NOTICE](NOTICE). Browser APIs, filter data and their terms remain separate. The SDK contains no bundled filter lists, private signing keys or browser profile data.
+
+## Opt-in local replacements
+
+`lorica_sdk::replacements::Catalog` starts empty. A trusted host may grant a
+reviewed asset for a specific canonical HTTPS initiator origin (with trailing
+slash), exact canonical HTTPS resource URL (no query or fragment) and one
+blocking category. A maximum of 128 grants is accepted. Duplicate pairs,
+invalid URLs, unknown versions and failed embedded payload checks reject the
+whole configuration. Never derive a grant from a downloaded list or page.
+
+Call `resolve` synchronously for the active top document, after network rules,
+site exceptions and temporary repairs. Use the engine's effective initiator
+and original URL, not the address bar. Set `permitted` only for eligible
+no-CORS classic scripts or styles whose ordinary security checks pass.
+Exclude downloads, prerenders, modules, workers, service-worker interception,
+range requests and unknown facts. Preserve the original response origin, CSP,
+MIME checks, mixed-content and cross-origin isolation policies. Never invent
+CORS permission. Redirects, integrity metadata, non-GETs, unrelated categories
+and overlapping blocks are ineligible.
+
+For a match, fulfill locally with status 200, the supplied content type and
+bytes, no-store and nosniff. Never redirect, fetch a fallback or replay this
+decision on another request. A miss or delivery failure keeps the original
+decision. Recheck on document or policy changes. Discard previous results and
+call `revoke(id)` for a broken version, or replace the catalog with its default.
+Reload to undo effects of an earlier load event.
+
+Quiddance authored `empty-script-v1` and `empty-style-v1` (Apache-2.0) for
+QUI-715 on 2 January 2027, extending Lorica 7cd8eb8. Both contain only comments.
+They allow a page waiting for an optional dependency's load event to continue.
+They cannot provide a missing API. Fixed SHA-256 values in
+[the registry](../src/replacements.rs) detect accidental asset changes.
+Retire a grant if the dependency becomes required or its load changes site
+behavior. The cookie scroll and local player repairs are unchanged.
+
+The [SDK tests](tests/replacements.rs) check matching, integrity and revocation.
+Run the ignored `local_chromium` test in the replacements suite with Node,
+playwright-core and CHROMIUM_HEADLESS_SHELL for intercepted loading, synthetic
+sign-in navigation and audio playback. No real sign-in, streaming provider or
+embedding browser is exercised.

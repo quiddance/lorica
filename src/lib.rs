@@ -15,6 +15,8 @@ use std::{
 pub mod advanced;
 #[cfg(feature = "cosmetic")]
 pub mod cosmetic;
+#[cfg(feature = "advanced")]
+pub mod hops;
 #[cfg(feature = "navigation")]
 pub mod navigation;
 pub mod packs;

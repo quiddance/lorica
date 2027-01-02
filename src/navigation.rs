@@ -64,7 +64,7 @@ pub(crate) fn site(url: &Url) -> Option<&str> {
     domain.root()
 }
 
-fn sensitive(url: &Url) -> bool {
+pub(crate) fn sensitive(url: &Url) -> bool {
     // Don't try to interpret encoded routes or fragment-based identity flows.
     let path = url.path().to_ascii_lowercase();
     let host = url.host_str().unwrap_or_default();
@@ -100,7 +100,7 @@ fn sensitive(url: &Url) -> bool {
         })
 }
 
-fn fields(url: &Url) -> Option<Vec<(&str, &str)>> {
+pub(crate) fn fields(url: &Url) -> Option<Vec<(&str, &str)>> {
     let Some(query) = url.query() else {
         return Some(Vec::new());
     };

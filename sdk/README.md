@@ -23,6 +23,40 @@ Build a Rust library that calls `install` and links the SDK. Native callers can 
 * Check response provenance with `lorica_accept_aliases` before calling `lorica_aliases`. Use only the same hop's engine-supplied resolution and the original request policy. Never trigger another lookup.
 * The optional [Chromium files](chromium) provide request classification, page and renderer adapters, the local player repair, navigation retry handling and profile-backed site permissions and data removal. Compile the selected files against the matching engine. The browser owns interface registration, application lifetime and platform integration. For site privacy, provide `lorica_config.h` declaring `inline constexpr char kSettings[]` in `lorica::privacy` with the registered profile dictionary name. Keep that name stable across upgrades.
 
+## Local scriptlets
+
+The Rust SDK exports [`scriptlets`](../src/scriptlets.rs). The default catalog is empty. A host may register up to 128 static rules for exact canonical HTTPS DNS origins, including the trailing slash and any non-default port. A malformed origin rejects the entire catalog. Exclusions override every matching permission, independent of order. Duplicate rules coalesce. No remote rules, page text, selectors, URLs or user scripts enter executable source.
+
+```rust
+use lorica_sdk::scriptlets::{Action, Catalog, Rule, Target};
+
+let catalog = Catalog::new(&[Rule {
+    origin: "https://news.test/",
+    action: Action::SuppressPings(Target::Anchor),
+}]).expect("reviewed local rules");
+```
+
+1. Own a `Binding` per committed document. Supply the engine’s unique nonzero document token, not a tab or frame ID. After commit and on activation, read the current token, effective security origin and tracker policy from the engine. Reject opaque, speculative, sandboxed or error contexts. Set `active_top_level` only for the active primary top-level HTTPS document and `trackers` only if protection is effective after exceptions and temporary repairs.
+2. Call `binding.apply(&catalog, live, run_isolated)` on the document sequence. Run the supplied static source immediately in a dedicated, unprivileged isolated world associated with that exact document. Return true only after successful execution. Never queue the source for a different document, relax page CSP or use a page or extension world. A host without isolation must leave the feature disabled.
+3. Reapply on policy change or restoration from history. To disable, apply the empty catalog while the world is still available. A failed removal can be retried. Drop the binding on document replacement. A clean document with no matching grants receives no code.
+
+### Link pings v1
+
+[Local source](../src/link_pings.js) · [Rust host tests](tests/scriptlets.rs) · [Chromium fixture](tests/link_pings.cjs)
+
+On a trusted primary click or middle-button auxiliary click, the listener temporarily removes the HTML `ping` attribute from a permitted anchor or image-map area. It leaves the destination and default click action intact. It restores the attribute on the next timer task if still absent on the same document. It removes listeners on trusted page hide or explicit rollback. Reapplying the same selection is idempotent.
+
+The handler checks up to 32 elements in the ancestor chain, skips values over 4,096 UTF-16 code units and holds at most one pending restoration. It never scans the page. Concurrent activations, shadow boundaries, browser menu actions, script requests, page handlers that replace attributes, and other tracking mechanisms may still send traffic. The temporary attribute change is observable. An absent attribute cannot distinguish an intentional removal by page code during this interval. Treat this as a limited compatibility aid.
+
+**Provenance and rollback.** Quiddance authored the registry, link-pings v1 and synthetic fixture under Apache-2.0 on 2 January 2027 for QUI-714, based on the maintainer’s SDK-only request and Lorica `01dc51f`. No external executable sources or new runtime dependencies. Remove the grant if the change interferes with navigation or page state. The test uses only intercepted test origins. It checks actual audit POSTs, destination fragments, disable, replacement links, frame isolation, script restrictions and reload. It does not qualify a consumer browser or enable protection for any site.
+
+Run the optional browser test with Node, `playwright-core` available to Node and a matching disposable Chromium Headless Shell. Set `CHROMIUM_HEADLESS_SHELL` to select an explicit executable.
+
+```sh
+cargo test --manifest-path sdk/Cargo.toml --locked --test scriptlets
+cargo test --manifest-path sdk/Cargo.toml --locked --test scriptlets local_chromium -- --ignored --nocapture
+```
+
 ## Fingerprint protection
 
 Call `lorica_webgl_startup` before launching any renderer. Report document, frame and worker coverage honestly. The first result is frozen for the process lifetime. Enforce it consistently for extension enumeration and lookup, including OffscreenCanvas. This browser-wide omission of WebGL debug information needs no site identifier.

@@ -16,6 +16,7 @@ mod updates;
 pub use advanced::*;
 pub use cosmetic::*;
 pub use lorica;
+pub use lorica::scriptlets;
 pub use navigation::*;
 pub use packs::{
     lorica_pack_revision, lorica_packs_supported, lorica_select_packs, lorica_suggest_pack,

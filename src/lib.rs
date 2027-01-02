@@ -18,6 +18,8 @@ pub mod cosmetic;
 #[cfg(feature = "navigation")]
 pub mod navigation;
 pub mod packs;
+#[cfg(feature = "advanced")]
+pub mod scriptlets;
 pub mod update;
 
 /// A list's category determines both its switch and its exception scope.

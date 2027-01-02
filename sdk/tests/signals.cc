@@ -37,6 +37,17 @@ int main(int argc, char**) {
   using namespace lorica::signals;
   const std::string languages = "sr-Latn-RS,fr,en";
   assert(Languages(enabled, languages) == (enabled ? "sr-Latn-RS" : languages));
+  unsigned calls = 0;
+  auto normalize = [&](const std::string& stored) {
+    assert(stored == "de,fr");
+    ++calls;
+    return std::string("de-DE,de,en-US,en");
+  };
+  assert(Languages(enabled, "de,fr", false, normalize) ==
+         (enabled ? "de" : "de,fr"));
+  assert(Languages(enabled, "de,fr", true, normalize) ==
+         (enabled ? "de-DE" : "de,fr"));
+  assert(calls == (enabled ? 1u : 0u));
   const Rect screen{-1920, 0, 1920, 1080};
   const Rect work{-1920, 25, 1920, 990};
   assert(ScreenRect(enabled, true, true, screen, work) == work);

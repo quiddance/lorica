@@ -15,6 +15,17 @@ inline std::string Languages(bool enabled, const std::string& native) {
   return native.substr(range.start, range.length);
 }
 
+// Some speculative requests and local variant matchers receive stored
+// preferences directly. Apply the same browser normalization as a private
+// navigation before selecting a tag, without changing the native off path.
+template <typename PrivateList>
+std::string Languages(bool enabled, const std::string& stored,
+                      bool private_profile, PrivateList normalize) {
+  if (!enabled)
+    return stored;
+  return Languages(true, private_profile ? normalize(stored) : stored);
+}
+
 // Keep the template independent of Blink's String type. Do not truncate
 // embedded NULs, normalize lookalikes or consult any installed-font list.
 template <typename Name>

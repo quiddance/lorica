@@ -21,6 +21,20 @@ typedef struct {
 } LoricaListStatus;
 enum { kLoricaMaxAliases = 8 };
 
+// Browser sequence only. Zero is unavailable. Retire on navigation or
+// detachment. Closing the owner invalidates every remaining binding.
+typedef struct LoricaSession LoricaSession;
+typedef struct {
+  bool requested, site_exception, documents_and_frames, workers;
+} LoricaFingerprintPolicy;
+LoricaSession* lorica_session_open(bool off_the_record);
+void lorica_session_close(LoricaSession* session);
+uint64_t lorica_bind_graphics(LoricaSession* session, bool off_the_record,
+                              const uint8_t* partition, size_t length,
+                              const char* origin, LoricaFingerprintPolicy policy);
+void lorica_retire_binding(LoricaSession* session, uint64_t binding);
+bool lorica_same_scope(const LoricaSession* session, uint64_t a, uint64_t b);
+
 bool lorica_webgl_startup(bool requested, bool documents_and_frames, bool workers);
 LoricaSitePolicy lorica_site_policy(bool ads, bool trackers,
                                     uint8_t allowed, bool paused);

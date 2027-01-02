@@ -5,3 +5,5 @@ __pycache__/
 
 /ui/target/
 /sdk/target/
+/.build/
+/.swiftpm/

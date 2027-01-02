@@ -31,6 +31,20 @@ For site-scoped surfaces, create one [Session](src/fingerprint.rs) per live brow
 
 Pass a trusted storage partition identity and the canonical top-level origin with a trailing slash. Subframes and workers inherit their owner's context. Decline an ambiguous or shared owner. The SDK scopes by session, mode, partition, scheme, registrable site and surface. It returns no scope when off, exempt or incompletely supported. The opaque scope is the foundation for future transforms. This version does not change pixels, audio samples or GPU values.
 
+## Browser session integration
+
+[BrowserSession](src/fingerprint.rs) owns all derived graphics keys on the browser sequence. Open one session per browser context. Use a fresh owner when a private group reopens, even if the engine recycles the context. Use the [C ABI](chromium/lorica_sdk.h) from a single sequence. A nonzero binding is a process-local handle. It conveys no secret, cannot be reused across sessions and must stay in the browser. Retire it on document replacement, navigation away, renderer loss or partition change. Close the owner at the end of the private lifetime, before deferred profile destruction. A session close also revokes outstanding bindings.
+
+For Chromium, include [lorica_fingerprint.inc](chromium/lorica_fingerprint.inc) in one browser translation unit with the matching headers. After a positive startup decision, attach `Tab` to each managed WebContents. Supply a callback for a stable nonempty host partition label. Use a constant only if the browser has no extra partitioning. Call `PartitionChanged` after a move. The adapter adds the storage configuration including blob fallback, binds the active outermost HTTP(S) origin and validates live frames against that document. Dedicated workers inherit through their creator chain. The worker observer resolves existing descendants even when they arrive before the parent. Shared workers, service workers, inactive documents, missing owners and ambiguous contexts have no site binding. The process-wide WebGL omission still applies independently.
+
+Call `Owner::BeginPrivate` before creating private tabs and `Owner::Close` at final close. Ordinary context destruction releases the session automatically. Never serialize a binding or return one to script. Optional observation callbacks are for isolated testing only.
+
+## Other host bindings
+
+Include [lorica_loader.inc](chromium/lorica_loader.inc) once per browser integration. Provide the matching and policy functions to `lorica::loader::Attach`. Register the factory only for managed content. Omit both DNS callbacks on engines without trusted response metadata. The same loader handles redirects, attribution, stale generations and counting on both statically and dynamically linked hosts.
+
+The optional [Swift package](../Package.swift) provides `LoricaPreferences` for hosts with or without the native filtering engine. It owns encoding compatibility, exact-host exceptions, pack selection, Eidos list status and conservative manual clean-link behavior. The host owns storage, action dispatch and platform terminology. Run `swift test` from the repository root. The Rust SDK tests check the offline binding against the protected query parameter catalogue.
+
 ## Source and license
 
 The integration package adapts Quiddance's Apache-2.0 browser integration into reusable components. See [NOTICE](NOTICE). Browser APIs, filter data and their terms remain separate. The SDK contains no bundled filter lists, private signing keys or browser profile data.

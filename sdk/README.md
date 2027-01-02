@@ -361,3 +361,35 @@ Quiddance, 2 January 2027. LOR-41, Lorica 507e37b navigation and update policy.
 [Offline tests](tests/link_rules.rs) use a synthetic signing key and synthetic
 URLs. Distribution, production signing and browser retry integration remain
 outside this SDK change.
+
+## Early DNS alias decisions
+
+[aliases::Request](src/aliases.rs) is an opt-in Rust hook. Keep the existing
+response-only bindings classified separately. Run ordinary filtering first.
+Pass the same base and regional snapshots and effective ad and tracker policy
+after site exceptions and pauses. Cookie-banner eligibility alone must never
+enable ad matches. Use the ad gate for network blocking, excluding notices.
+Only use BeforeSend at a synchronous enforcement point that can still cancel
+the original hop before any request bytes leave. If the engine already sent
+the request, use ResponseOnly. Suppressing delivery cannot prevent contact.
+
+Supply fresh browser-owned scope generations at resolution and at enforcement.
+Rotate the hop on every retry and redirect. Scope includes profile, private
+session, network partition, effective route, resolver and policy. Rotate policy
+on document replacement, list or preference changes. Rotate the effective route
+on proxy or Space VPN changes, including reconnects. Never infer aliases from
+headers, a page, another connection or a separate lookup. Only pass the exact
+hop's canonical URL and engine-supplied DNS names including the requested host.
+Use a monotonic expiry no later than the resolver's validity deadline.
+
+DNS cache hits require validated provenance for the same current network
+context. A cached HTTP response, worker response or prefetch is ineligible.
+Supply no answer if a route hides the target's resolution or metadata is absent.
+Unavailable and NoBlock leave ordinary policy intact. Enforce only the returned
+categories for this hop and never persist, replay or log alias data.
+
+Quiddance, 2 January 2027. LOR-42 builds on LOR-21 and Lorica de4738b's
+AliasRequest and response provenance checks. The [fixture](tests/aliases.rs)
+counts contacts to an isolated loopback TCP listener under simulated regular,
+private, DNS-cache, redirect, proxy and Space VPN contexts. It does not establish
+native hook timing, actual proxy or tunnel routing, or resolver behavior.
